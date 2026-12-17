@@ -1,0 +1,792 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "katex/dist/katex.min.css";
+
+:root {
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --accent: #4f7df3;
+  --accent-hover: #3b67dc;
+  --accent-soft: rgba(79, 125, 243, 0.16);
+  --surface-alpha: 0.78;
+  --surface-blur: 12px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.dark body {
+  letter-spacing: 0.01em;
+}
+
+/* Custom translucent obsidian / frosted glass workspace surfaces */
+.lumina-glass {
+  background-color: rgba(255, 255, 255, var(--surface-alpha));
+  backdrop-filter: blur(var(--surface-blur));
+  -webkit-backdrop-filter: blur(var(--surface-blur));
+}
+
+.dark .lumina-glass {
+  background-color: rgba(8, 12, 22, var(--surface-alpha));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.lumina-glass-subtle {
+  background-color: rgba(248, 250, 252, calc(var(--surface-alpha) * 0.90));
+  backdrop-filter: blur(var(--surface-blur));
+  -webkit-backdrop-filter: blur(var(--surface-blur));
+}
+
+.dark .lumina-glass-subtle {
+  background-color: rgba(5, 8, 16, calc(var(--surface-alpha) * 0.84));
+}
+
+.dark .lumina-topbar {
+  background-color: rgba(6, 10, 19, calc(min(0.92, var(--surface-alpha) + 0.08)));
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* GPU-composited organic fluid animations */
+@keyframes fluidOrbSlow {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+}
+
+@keyframes fluidOrbReverse {
+  0% {
+    transform: translate3d(4%, 3%, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(4%, 3%, 0) scale(1.04);
+  }
+}
+
+.animate-fluid-gentle {
+  animation: fluidOrbSlow 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-fluid-gentle-rev {
+  animation: fluidOrbReverse 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-fluid-lively {
+  animation: fluidOrbSlow 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-fluid-lively-rev {
+  animation: fluidOrbReverse 13s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fluid-gentle,
+  .animate-fluid-gentle-rev,
+  .animate-fluid-lively,
+  .animate-fluid-lively-rev {
+    animation: none !important;
+  }
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* ==========================================================================
+   Academic LaTeX Paper Typesetting Styles
+   ========================================================================== */
+.latex-paper {
+  font-family: var(--font-serif);
+  line-height: 1.82;
+  font-size: 14.5px;
+  color: #181c24;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* Match true LaTeX / IEEE optical scale: math matches body text instead of KaTeX's oversized 1.21em */
+.latex-paper .katex {
+  font-size: 1em;
+  line-height: 1.38;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.latex-paper .katex-display {
+  margin: 0;
+  text-align: center;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.latex-paper .katex-display > .katex {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.48;
+}
+
+.latex-paper .katex-display > .katex > .katex-html {
+  display: inline;
+  white-space: normal;
+}
+
+.latex-paper .katex-display > .katex > .katex-html > .katex-base,
+.latex-paper .katex-display > .katex > .katex-html > .base {
+  display: inline-block;
+  margin-top: 0.16em;
+  margin-bottom: 0.16em;
+}
+
+.latex-paper .latex-inline-math .katex-html > .katex-base,
+.latex-paper .latex-inline-math .katex-html > .base {
+  display: inline-block;
+}
+
+.latex-paper-ivory {
+  background-color: #fbf8f1;
+  color: #211f1b;
+}
+
+.latex-paper-crisp {
+  background-color: #ffffff;
+  color: #181c24;
+}
+
+.latex-paper-night {
+  background-color: #0c1220;
+  color: #e4eaf5;
+  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.latex-two-col {
+  column-count: 2;
+  column-gap: 24px;
+  font-size: 13px;
+  line-height: 1.62;
+}
+
+.latex-two-col .katex {
+  font-size: 0.96em;
+}
+
+.latex-two-col .latex-doc-header,
+.latex-two-col .latex-abstract {
+  column-span: all;
+}
+
+.latex-doc-header {
+  text-align: center;
+  margin-bottom: 1.75rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.latex-doc-title {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 0 0 0.75rem 0;
+}
+
+.latex-doc-author {
+  font-size: 0.96rem;
+  opacity: 0.86;
+  margin-bottom: 0.3rem;
+}
+
+.latex-doc-date {
+  font-size: 0.85rem;
+  opacity: 0.62;
+}
+
+.latex-abstract {
+  margin: 1.25rem auto 1.75rem auto;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 0.92rem;
+  line-height: 1.76;
+}
+
+.latex-abstract-title {
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.98rem;
+  letter-spacing: 0.14em;
+  margin-bottom: 0.55rem;
+}
+
+.latex-keywords {
+  margin-top: 0.75rem;
+  font-size: 0.88rem;
+  opacity: 0.88;
+}
+
+.latex-toc {
+  margin: 1.25rem 0 1.75rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 6px;
+}
+
+.latex-toc-title {
+  font-weight: 700;
+  font-size: 1rem;
+  margin-bottom: 0.65rem;
+  letter-spacing: 0.12em;
+}
+
+.latex-toc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  line-height: 1.75;
+  cursor: pointer;
+}
+
+.latex-toc-row:hover {
+  color: var(--accent);
+}
+
+.latex-toc-l2 {
+  padding-left: 1.25rem;
+  opacity: 0.88;
+}
+
+.latex-toc-l3 {
+  padding-left: 2.5rem;
+  opacity: 0.78;
+}
+
+.latex-toc-dots {
+  flex: 1;
+  border-bottom: 1px dotted rgba(148, 163, 184, 0.35);
+}
+
+.latex-synctex-target {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: color 0.15s ease, background-color 0.2s ease;
+}
+
+.latex-synctex-target:hover {
+  color: var(--accent);
+}
+
+.latex-synctex-block {
+  border-radius: 5px;
+  transition: background-color 0.18s ease, box-shadow 0.22s ease;
+  cursor: pointer;
+}
+
+.latex-synctex-block:hover {
+  background-color: rgba(79, 125, 243, 0.055);
+}
+
+.latex-paper-night .latex-synctex-block:hover {
+  background-color: rgba(129, 161, 255, 0.08);
+}
+
+@keyframes synctexPulse {
+  0% {
+    background-color: rgba(79, 125, 243, 0.28);
+    box-shadow: 0 0 0 4px rgba(79, 125, 243, 0.22);
+  }
+  65% {
+    background-color: rgba(79, 125, 243, 0.14);
+    box-shadow: 0 0 0 2px rgba(79, 125, 243, 0.1);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.latex-synctex-flash {
+  animation: synctexPulse 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  border-radius: 5px;
+}
+
+.latex-cite-chip,
+.latex-ref-interactive {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 1px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.latex-cite-chip:hover,
+.latex-ref-interactive:hover {
+  background-color: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@keyframes editorLineFlash {
+  0% {
+    background-color: rgba(79, 125, 243, 0.34);
+  }
+  100% {
+    background-color: rgba(79, 125, 243, 0.09);
+  }
+}
+
+.editor-line-flash {
+  animation: editorLineFlash 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.latex-sec-heading {
+  font-size: 1.22rem;
+  font-weight: 700;
+  margin: 1.65rem 0 0.75rem 0;
+  line-height: 1.4;
+}
+
+.latex-subsec-heading {
+  font-size: 1.06rem;
+  font-weight: 700;
+  margin: 1.25rem 0 0.55rem 0;
+  line-height: 1.4;
+}
+
+.latex-subsubsec-heading {
+  font-size: 0.98rem;
+  font-weight: 600;
+  margin: 1rem 0 0.45rem 0;
+}
+
+.latex-p {
+  margin: 0 0 0.88rem 0;
+  text-align: justify;
+}
+
+.latex-display-math-group {
+  margin: 0.85rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
+.latex-display-math-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin: 0.85rem 0;
+  overflow: visible;
+  max-width: 100%;
+  padding: 0.1rem 0;
+  break-inside: avoid;
+}
+
+.latex-display-math-group .latex-display-math-row {
+  margin: 0;
+}
+
+.latex-display-math-body {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.latex-display-math-body-left {
+  text-align: left;
+}
+
+.latex-display-math-body .katex-display {
+  margin: 0;
+}
+
+.latex-eq-tag {
+  font-family: var(--font-serif);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92em;
+  opacity: 0.85;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.latex-math-error {
+  color: #ef4444;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.1rem 0.3rem;
+  background: rgba(239, 68, 68, 0.12);
+  border-radius: 4px;
+}
+
+.latex-list {
+  margin: 0.55rem 0 1rem 0;
+  padding-left: 1.5rem;
+}
+
+.latex-list-ul {
+  list-style-type: disc;
+}
+
+.latex-list-ol {
+  list-style-type: decimal;
+}
+
+.latex-list li {
+  margin-bottom: 0.35rem;
+}
+
+.latex-list-custom {
+  list-style-type: none;
+  margin-left: -1.5rem;
+}
+
+.latex-float-table,
+.latex-float-figure {
+  margin: 1.4rem 0;
+  break-inside: avoid;
+}
+
+.latex-caption {
+  text-align: center;
+  font-size: 0.88rem;
+  margin: 0.5rem 0;
+  opacity: 0.86;
+}
+
+.latex-table-wrap {
+  overflow-x: auto;
+}
+
+.latex-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.89rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0.4rem auto;
+}
+
+.latex-table th,
+.latex-table td {
+  padding: 0.48rem 0.75rem;
+}
+
+.latex-booktabs {
+  border-top: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+
+.latex-booktabs .latex-tr-header {
+  border-bottom: 1px solid currentColor;
+  font-weight: 600;
+}
+
+.latex-table:not(.latex-booktabs) th,
+.latex-table:not(.latex-booktabs) td {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.latex-figure-image-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0.4rem 0;
+}
+
+.latex-figure-img {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.latex-figure-placeholder {
+  display: flex;
+  justify-content: center;
+  padding: 1.25rem;
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  border-radius: 6px;
+}
+
+.latex-figure-draft {
+  background: rgba(148, 163, 184, 0.06);
+  padding: 0.85rem;
+}
+
+.latex-figure-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  opacity: 0.72;
+}
+
+.latex-figure-file {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.latex-theorem {
+  margin: 1.15rem 0;
+  padding: 0.85rem 1.05rem;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.latex-theorem-head {
+  font-weight: 700;
+  margin-right: 0.35rem;
+}
+
+.latex-proof {
+  margin: 0.85rem 0 1.15rem 0;
+  font-size: 0.95rem;
+}
+
+.latex-proof-head {
+  font-weight: 600;
+  font-style: italic;
+  margin-right: 0.35rem;
+}
+
+.latex-qed {
+  float: right;
+  font-size: 1rem;
+  opacity: 0.8;
+}
+
+.latex-quote {
+  margin: 1rem 1.5rem;
+  padding: 0.65rem 1rem;
+  font-style: italic;
+  opacity: 0.88;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.latex-code-inline {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.latex-code-block {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  padding: 0.9rem 1rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.08);
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.latex-hr {
+  border: none;
+  border-top: 1px solid rgba(148, 163, 184, 0.28);
+  margin: 1.25rem 0;
+}
+
+.latex-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.latex-ref,
+.latex-cite {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.latex-bibliography {
+  margin-top: 1.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.latex-bib-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0 0;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+.latex-bib-item {
+  display: flex;
+  gap: 0.55rem;
+  margin-bottom: 0.45rem;
+}
+
+.latex-bib-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.latex-footnotes {
+  margin-top: 1.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.26);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  opacity: 0.82;
+}
+
+/* Beamer Slides Styling */
+.latex-slide {
+  aspect-ratio: 16 / 9;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2rem 2.5rem 1.25rem 2.5rem;
+  margin-bottom: 1.75rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: inherit;
+  box-shadow: 0 18px 42px -18px rgba(0, 0, 0, 0.45);
+  font-family: var(--font-sans);
+  break-after: page;
+}
+
+.latex-slide-title {
+  justify-content: center;
+  text-align: center;
+  position: relative;
+}
+
+.latex-slide-title .latex-slide-footer {
+  position: absolute;
+  left: 2.5rem;
+  right: 2.5rem;
+  bottom: 1.1rem;
+}
+
+.latex-slide-main-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin: 0 0 1rem 0;
+  text-wrap: balance;
+}
+
+.latex-slide-meta {
+  font-size: 1rem;
+  opacity: 0.82;
+  margin-bottom: 0.4rem;
+}
+
+.latex-slide-date {
+  font-size: 0.86rem;
+  opacity: 0.6;
+}
+
+.latex-slide-header {
+  font-size: 1.28rem;
+  font-weight: 700;
+  padding-bottom: 0.65rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--accent);
+}
+
+.latex-slide-body {
+  flex: 1;
+  font-size: 0.96rem;
+  line-height: 1.72;
+}
+
+.latex-slide-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.75rem;
+  opacity: 0.55;
+  padding-top: 0.65rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Clean A4 Print / One-Click PDF Export Stylesheet
+   ========================================================================== */
+@media print {
+  @page {
+    size: A4;
+    margin: 18mm 20mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-paper {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+}

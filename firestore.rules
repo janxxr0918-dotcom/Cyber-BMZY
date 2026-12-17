@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLatexDocument(data) {
+      return data.keys().hasAll([
+          'title', 'content', 'templateId', 'ownerId', 'ownerName',
+          'isShared', 'shareCode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'content', 'templateId', 'ownerId', 'ownerName',
+          'isShared', 'shareCode', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() <= 200000
+        && data.templateId is string && data.templateId.size() >= 1 && data.templateId.size() <= 64 && data.templateId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.isShared is bool
+        && data.shareCode is string && data.shareCode.size() <= 16 && data.shareCode.matches('^[A-Z0-9]*$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrefs(data) {
+      return data.keys().hasAll([
+          'userId', 'mode', 'accent', 'wallpaperId', 'customWallpaperUrl',
+          'glassOpacity', 'glassBlur', 'fluidMotion', 'paperStyle', 'fontSize', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'mode', 'accent', 'wallpaperId', 'customWallpaperUrl',
+          'glassOpacity', 'glassBlur', 'fluidMotion', 'paperStyle', 'fontSize', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId == request.auth.uid
+        && data.mode is string && data.mode.size() <= 16 && (data.mode == 'light' || data.mode == 'dark')
+        && data.accent is string && data.accent.size() >= 1 && data.accent.size() <= 32 && data.accent.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.wallpaperId is string && data.wallpaperId.size() >= 1 && data.wallpaperId.size() <= 64 && data.wallpaperId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.customWallpaperUrl is string && data.customWallpaperUrl.size() <= 1000
+        && data.glassOpacity is number && data.glassOpacity >= 0.5 && data.glassOpacity <= 1.0
+        && data.glassBlur is number && data.glassBlur >= 0 && data.glassBlur <= 32
+        && data.fluidMotion is string && data.fluidMotion.size() <= 16 && (data.fluidMotion == 'off' || data.fluidMotion == 'gentle' || data.fluidMotion == 'lively')
+        && data.paperStyle is string && data.paperStyle.size() <= 16 && (data.paperStyle == 'crisp' || data.paperStyle == 'ivory' || data.paperStyle == 'night')
+        && data.fontSize is number && data.fontSize >= 12 && data.fontSize <= 22
+        && data.updatedAt is timestamp;
+    }
+
+    match /documents/{docId} {
+      allow get: if isSignedIn()
+        && isValidId(docId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(docId)
+        && isValidLatexDocument(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(docId)
+        && isValidLatexDocument(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'templateId', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isShared', 'shareCode', 'updatedAt'])
+        );
+
+      allow delete: if isSignedIn()
+        && isVerified()
+        && isValidId(docId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /userPrefs/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPrefs(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPrefs(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mode', 'accent', 'wallpaperId', 'customWallpaperUrl',
+          'glassOpacity', 'glassBlur', 'fluidMotion', 'paperStyle', 'fontSize', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid;
+    }
+  }
+}
