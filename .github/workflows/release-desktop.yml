@@ -1,0 +1,80 @@
+name: Build & Release Desktop App
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - '**/*.md'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional SemVer (e.g. 1.2.0). Leave empty to auto-increment 1.0.<run_number>.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build ${{ matrix.os }} Desktop Installer
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set consistent SemVer release version across all OS runners
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid SemVer version input: ${INPUT_VERSION}"
+              exit 1
+            fi
+            VER="${INPUT_VERSION}"
+          else
+            VER="1.0.${RUN_NUMBER}"
+          fi
+          echo "Using release version: ${VER}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "${VER}"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Install Electron runtime updater and packaging tools
+        run: |
+          npm install electron-updater
+          npm install -D electron electron-builder
+
+      - name: Build frontend and embedded desktop server
+        run: |
+          npm run build
+          npm run build:server
+
+      - name: Build and publish installer to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --publish always

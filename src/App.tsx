@@ -57,6 +57,12 @@ import {
 } from './components/LatexEditorPane';
 import { PreviewPane, type PreviewPaneHandle } from './components/PreviewPane';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  OfflineIndicator,
+  PWAInstallButton,
+  PWAUpdateBanner,
+} from './components/PWAInstallButton';
+import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
 import { TemplateGalleryModal } from './components/TemplateGalleryModal';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
@@ -271,6 +277,7 @@ function DesktopWorkspace() {
   const [remotePairingCode, setRemotePairingCode] = useState<string>(loadOrCreatePairingCode);
   const [themeStudioOpen, setThemeStudioOpen] = useState(false);
   const [compilerModalOpen, setCompilerModalOpen] = useState(false);
+  const pwaUpdate = usePWAUpdate();
   const [collabOpen, setCollabOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -1577,6 +1584,7 @@ function DesktopWorkspace() {
               </button>
             ))}
           </div>
+          <PWAInstallButton onToast={showToast} pwaUpdate={pwaUpdate} />
           <button
             type="button"
             onClick={handleDownloadTex}
@@ -1951,6 +1959,9 @@ function DesktopWorkspace() {
         phones={remoteControl.phones}
         commandLogs={remoteControl.commandLogs}
       />
+
+      <OfflineIndicator />
+      <PWAUpdateBanner pwaUpdate={pwaUpdate} />
 
       {/* Quiet Transient Feedback Toast */}
       {toastMessage && (

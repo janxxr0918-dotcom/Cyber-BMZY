@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -12,6 +13,14 @@ import {
   parseArxivAtomXml,
   parseCrossrefWorkJson,
 } from './src/utils/referenceEngine.ts';
+import {
+  buildDesktopLauncherFile,
+  classifyReleaseAssets,
+  isSafeGithubDownloadUrl,
+  parseGithubRepoSlug,
+  sanitizeLauncherOrigin,
+  type DesktopLauncherPlatform,
+} from './src/utils/desktopReleaseHelpers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -157,13 +166,129 @@ function sanitizeDesktopSnapshot(raw: unknown, fallback: RemoteDesktopSnapshot):
   return { docTitle, outline, zoom, paperStyle, scrollSyncEnabled, zenMode, activeLine };
 }
 
-async function startServer() {
+export interface StartServerOptions {
+  port?: number;
+  host?: string;
+}
+
+export async function startServer(options?: StartServerOptions) {
+  const listenPort = options?.port ?? PORT;
+  const listenHost = options?.host ?? '0.0.0.0';
   const app = express();
   app.use(express.json({ limit: '6mb' }));
 
   // Health check
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, roomsActive: rooms.size, remoteRoomsActive: remoteRooms.size });
+  });
+
+  // -------------------------------------------------------------------------
+  // Desktop App Releases Lookup (Strict Allowlisted GitHub Releases API)
+  // -------------------------------------------------------------------------
+  app.get('/api/desktop/releases', async (req, res) => {
+    try {
+      const rawRepo = typeof req.query.repo === 'string' ? req.query.repo : '';
+      const parsedRepo = parseGithubRepoSlug(rawRepo);
+      if (!parsedRepo) {
+        res.status(400).json({
+          error: '请输入有效的 GitHub 仓库地址（例如 username/luminatex 或 https://github.com/username/luminatex）。',
+        });
+        return;
+      }
+
+      const apiUrl = `https://api.github.com/repos/${encodeURIComponent(parsedRepo.owner)}/${encodeURIComponent(parsedRepo.repo)}/releases/latest`;
+      const ghResp = await fetch(apiUrl, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'LuminaTeX-Desktop-Updater/1.0',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (ghResp.status === 404) {
+        res.json({
+          repo: parsedRepo,
+          hasRelease: false,
+          release: null,
+          message: '该仓库尚未发布桌面安装包 Release。请先在 GitHub 仓库的 Actions 中运行一次「Build & Release Desktop App」工作流，约 5 分钟后即可直接下载。',
+        });
+        return;
+      }
+
+      if (!ghResp.ok) {
+        res.status(502).json({
+          error: `查询 GitHub Releases 失败（HTTP ${ghResp.status}），若为私有仓库请先设为公开或在 GitHub Releases 页面直接下载。`,
+        });
+        return;
+      }
+
+      const data = (await ghResp.json()) as Record<string, unknown>;
+      const assets = classifyReleaseAssets(Array.isArray(data.assets) ? data.assets : []);
+      const htmlUrl = isSafeGithubDownloadUrl(data.html_url)
+        ? data.html_url
+        : parsedRepo.releasesPageUrl;
+
+      res.json({
+        repo: parsedRepo,
+        hasRelease: true,
+        release: {
+          tagName: typeof data.tag_name === 'string' ? data.tag_name : 'latest',
+          name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : String(data.tag_name || '最新版本'),
+          publishedAt: typeof data.published_at === 'string' ? data.published_at : '',
+          htmlUrl,
+          body: typeof data.body === 'string' ? data.body.slice(0, 1500) : '',
+          assets,
+        },
+      });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('[/api/desktop/releases] Error:', msg);
+      res.status(502).json({
+        error: msg.includes('Timeout') || msg.includes('aborted')
+          ? '连接 GitHub 超时，请稍后重试。'
+          : '暂时无法连接 GitHub 查询发布版本，请稍后再试。',
+      });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Instant Native Standalone Window Launcher Download (Zero Shell Injection)
+  // -------------------------------------------------------------------------
+  app.get('/api/desktop/launcher', (req, res) => {
+    const rawPlatform = typeof req.query.platform === 'string' ? req.query.platform.toLowerCase() : '';
+    const platform: DesktopLauncherPlatform | null =
+      rawPlatform === 'win' || rawPlatform === 'mac' || rawPlatform === 'linux' ? rawPlatform : null;
+    if (!platform) {
+      res.status(400).json({ error: '无效的平台参数，仅支持 win、mac 或 linux。' });
+      return;
+    }
+
+    // Derive target origin strictly from trusted server URL or validated Host header (never raw user query)
+    const protoHeader = typeof req.headers['x-forwarded-proto'] === 'string'
+      ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+      : req.protocol;
+    const safeProto = protoHeader === 'https' ? 'https' : 'http';
+    const rawHost = typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : (req.headers.host || `localhost:${PORT}`);
+    const isLocalOrDevPreviewHost =
+      /^localhost(?::\d+)?$/i.test(rawHost) ||
+      /^127\.0\.0\.1(?::\d+)?$/i.test(rawHost) ||
+      /^ais-dev-/i.test(rawHost);
+    const candidateOrigin = !isLocalOrDevPreviewHost
+      ? `${safeProto}://${rawHost}`
+      : (process.env.SHARED_APP_URL || process.env.APP_URL || `${safeProto}://${rawHost}`);
+    const safeOrigin = sanitizeLauncherOrigin(candidateOrigin);
+    if (!safeOrigin) {
+      res.status(400).json({ error: '无法解析有效的应用地址。' });
+      return;
+    }
+
+    const file = buildDesktopLauncherFile(platform, safeOrigin);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(file.content);
   });
 
   // -------------------------------------------------------------------------
@@ -812,12 +937,21 @@ ${toneGuide}
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: {
+        middlewareMode: true,
+        hmr: {
+          server,
+          path: '/__vite_hmr',
+        },
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const localDist = path.resolve(__dirname, 'dist');
+    const parentDist = path.resolve(__dirname, '..', 'dist');
+    const distPath = fs.existsSync(localDist) ? localDist : parentDist;
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
@@ -840,6 +974,9 @@ ${toneGuide}
       remoteWss.handleUpgrade(req, socket, head, (ws) => {
         remoteWss.emit('connection', ws, req);
       });
+    } else if (!isProduction && pathname === '/__vite_hmr') {
+      // Handled by Vite's own HMR WebSocket listener attached to `server`
+      return;
     } else {
       socket.destroy();
     }
@@ -1193,9 +1330,35 @@ ${toneGuide}
     ws.on('close', cleanupConnection);
   });
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`LuminaTeX server running on http://localhost:${PORT}`);
+  const boundPort = await new Promise<number>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(listenPort, listenHost, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+      console.log(`LuminaTeX server running on http://${listenHost === '0.0.0.0' ? 'localhost' : listenHost}:${actualPort}`);
+      resolve(actualPort);
+    });
   });
+
+  return {
+    port: boundPort,
+    close: () => {
+      wss.close();
+      remoteWss.close();
+      server.close();
+    },
+  };
 }
 
-startServer();
+// Only auto-start when executed directly (e.g. `tsx server.ts` or `node server.ts`),
+// so Electron main process can import and call `startServer({ host: '127.0.0.1', port: 0 })`.
+const invokedDirectly =
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (invokedDirectly) {
+  startServer().catch((err) => {
+    console.error('Failed to start LuminaTeX server:', err);
+    process.exit(1);
+  });
+}

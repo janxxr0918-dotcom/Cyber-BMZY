@@ -1,0 +1,50 @@
+appId: com.luminatex.studio
+productName: LuminaTeX
+copyright: Copyright © 2026 LuminaTeX
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-server/**/*
+  - electron/**/*
+  - public/pwa-512x512.png
+  - public/icon.svg
+  - package.json
+  - node_modules/**/*
+extraMetadata:
+  main: electron/main.cjs
+win:
+  icon: public/pwa-512x512.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: LuminaTeX
+mac:
+  category: public.app-category.productivity
+  icon: public/pwa-512x512.png
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+linux:
+  icon: public/pwa-512x512.png
+  category: Office
+  target:
+    - AppImage
+publish:
+  provider: github
+  releaseType: release
