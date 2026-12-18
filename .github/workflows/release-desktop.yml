@@ -4,11 +4,7 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - 'README.md'
-      - '**/*.md'
-    tags:
-      - 'v*'
+      - master
   workflow_dispatch:
     inputs:
       version:
@@ -24,8 +20,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  release:
+  prepare:
+    name: Prepare Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Compute consistent SemVer & create draft GitHub Release
+        id: ver
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ -n "${INPUT_VERSION}" ]]; then
+            if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid SemVer version input: ${INPUT_VERSION}"
+              exit 1
+            fi
+            VER="${INPUT_VERSION}"
+          else
+            VER="1.0.${RUN_NUMBER}"
+          fi
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Creating draft release ${TAG} for ${REPO}..."
+          gh release delete "${TAG}" --repo "${REPO}" --yes 2>/dev/null || true
+          gh release create "${TAG}" \
+            --repo "${REPO}" \
+            --draft \
+            --title "LuminaTeX ${TAG}" \
+            --notes "LuminaTeX 桌面客户端自动构建发布（支持 Windows .exe、macOS .dmg、Linux .AppImage 及客户端内置自动更新）。"
+
+  build:
     name: Build ${{ matrix.os }} Desktop Installer
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -41,25 +74,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: Set consistent SemVer release version across all OS runners
+      - name: Apply release version to package.json
         shell: bash
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-          RUN_NUMBER: ${{ github.run_number }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VER="${GITHUB_REF#refs/tags/v}"
-          elif [[ -n "${INPUT_VERSION}" ]]; then
-            if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "Invalid SemVer version input: ${INPUT_VERSION}"
-              exit 1
-            fi
-            VER="${INPUT_VERSION}"
-          else
-            VER="1.0.${RUN_NUMBER}"
-          fi
-          echo "Using release version: ${VER}"
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "${VER}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "${RELEASE_VERSION}"
 
       - name: Install dependencies
         run: npm install
@@ -74,7 +94,32 @@ jobs:
           npm run build
           npm run build:server
 
-      - name: Build and publish installer to GitHub Releases
+      - name: Build and upload installer to draft GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --publish always
+
+      - name: Upload installer files as Actions Artifacts (backup direct download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: luminatex-${{ matrix.os }}-${{ needs.prepare.outputs.tag }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+            release/*.zip
+          if-no-files-found: warn
+
+  publish:
+    name: Publish Live GitHub Release
+    needs: [prepare, build]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release as Latest so .exe links and auto-updates go live
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest

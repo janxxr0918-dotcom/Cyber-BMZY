@@ -1,6 +1,7 @@
 appId: com.luminatex.studio
 productName: LuminaTeX
 copyright: Copyright © 2026 LuminaTeX
+asar: false
 directories:
   output: release
 files:
@@ -11,6 +12,9 @@ files:
   - public/icon.svg
   - package.json
   - node_modules/**/*
+  - '!node_modules/@types/**/*'
+  - '!node_modules/typescript/**/*'
+  - '!node_modules/eslint/**/*'
 extraMetadata:
   main: electron/main.cjs
 win:
@@ -23,12 +27,16 @@ win:
       arch:
         - x64
 nsis:
+  artifactName: LuminaTeX-Setup-${version}.exe
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: LuminaTeX
+portable:
+  artifactName: LuminaTeX-Portable-${version}.exe
 mac:
+  identity: null
   category: public.app-category.productivity
   icon: public/pwa-512x512.png
   target:
@@ -40,11 +48,15 @@ mac:
       arch:
         - arm64
         - x64
+dmg:
+  artifactName: LuminaTeX-${version}-${arch}.dmg
 linux:
   icon: public/pwa-512x512.png
   category: Office
   target:
     - AppImage
+appImage:
+  artifactName: LuminaTeX-${version}.AppImage
 publish:
   provider: github
-  releaseType: release
+  releaseType: draft
