@@ -1,6 +1,6 @@
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, session } = require('electron');
 
 let mainWindow = null;
 let embeddedServerHandle = null;
@@ -21,6 +21,36 @@ function isSafeExternalUrl(rawUrl) {
   }
 }
 
+function isAuthPopupUrl(rawUrl) {
+  if (!rawUrl || rawUrl === 'about:blank') return true;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'accounts.google.com' ||
+      host === 'accounts.youtube.com' ||
+      host.endsWith('.firebaseapp.com') ||
+      host.endsWith('.web.app') ||
+      (host.endsWith('.google.com') &&
+        (parsed.pathname.includes('/oauth') ||
+          parsed.pathname.includes('/signin') ||
+          parsed.pathname.includes('/ServiceLogin')))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getCleanChromeUserAgent() {
+  const baseUa = session.defaultSession?.getUserAgent?.() || '';
+  return baseUa
+    .replace(/\sElectron\/[\d.]+/g, '')
+    .replace(/\sLuminaTeX\/[\d.]+/gi, '')
+    .replace(/\sreact-example\/[\d.]+/gi, '')
+    .trim();
+}
+
 async function startEmbeddedBackend() {
   process.env.NODE_ENV = 'production';
   const serverModulePath = path.join(__dirname, '..', 'dist-server', 'server.mjs');
@@ -29,6 +59,32 @@ async function startEmbeddedBackend() {
     throw new Error('Embedded server module does not export startServer()');
   }
   return mod.startServer({ host: '127.0.0.1', port: 0 });
+}
+
+function formatUpdaterError(err) {
+  const raw = err && typeof err.message === 'string' ? err.message : String(err || '');
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('404') ||
+    lower.includes('latest.yml') ||
+    lower.includes('actual status maybe not reported') ||
+    lower.includes('cannot find latest')
+  ) {
+    return '无法获取更新清单（404）：请确认 GitHub 仓库已设为公开（Public），且 Releases 中已生成正式安装包。';
+  }
+  if (
+    lower.includes('enotfound') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnrefused') ||
+    lower.includes('econnreset') ||
+    lower.includes('err_internet_disconnected') ||
+    lower.includes('err_connection')
+  ) {
+    return '无法连接 GitHub 更新服务器，请检查网络连接或代理设置后重试。';
+  }
+  const stripped = raw.split(/Headers\s*:/i)[0].replace(/\s+/g, ' ').trim();
+  const short = stripped.length > 100 ? `${stripped.slice(0, 100)}…` : stripped;
+  return short ? `检查更新失败：${short}` : '检查更新暂不可用，请稍后重试。';
 }
 
 function setupAutoUpdater() {
@@ -83,7 +139,7 @@ function setupAutoUpdater() {
   autoUpdater.on('error', (err) => {
     sendUpdateStatus({
       status: 'error',
-      message: err?.message ? `检查更新失败：${err.message}` : '检查更新暂不可用，请稍后重试。',
+      message: formatUpdaterError(err),
     });
   });
 
@@ -97,8 +153,15 @@ function setupAutoUpdater() {
 }
 
 async function createMainWindow() {
+  const cleanUa = getCleanChromeUserAgent();
+  if (cleanUa && session.defaultSession) {
+    session.defaultSession.setUserAgent(cleanUa);
+  }
+
   embeddedServerHandle = await startEmbeddedBackend();
-  const appUrl = `http://127.0.0.1:${embeddedServerHandle.port}`;
+  // Use `localhost` (Firebase Auth built-in authorized domain) while server binds strictly to 127.0.0.1
+  const appUrl = `http://localhost:${embeddedServerHandle.port}`;
+  const loopbackAltUrl = `http://127.0.0.1:${embeddedServerHandle.port}`;
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -117,17 +180,39 @@ async function createMainWindow() {
     },
   });
 
-  // Open external links (DOI, arXiv, GitHub) in user's default browser
+  // Allow Firebase / Google OAuth popup windows inside Electron; open all other external links in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url) && !url.startsWith(appUrl)) {
-      shell.openExternal(url);
-      return { action: 'deny' };
+    if (url.startsWith(appUrl) || url.startsWith(loopbackAltUrl) || isAuthPopupUrl(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          parent: mainWindow,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
     }
-    return { action: 'allow' };
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('did-create-window', (childWindow) => {
+    if (cleanUa) {
+      childWindow.webContents.setUserAgent(cleanUa);
+    }
+    childWindow.setMenuBarVisibility(false);
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(appUrl)) {
+    if (!url.startsWith(appUrl) && !url.startsWith(loopbackAltUrl)) {
       event.preventDefault();
       if (isSafeExternalUrl(url)) {
         shell.openExternal(url);
@@ -151,9 +236,9 @@ ipcMain.handle('desktop:check-updates', async () => {
   }
   try {
     await autoUpdater.checkForUpdates();
-    return { status: 'checking', version: app.getVersion() };
+    return { status: 'checking', version: app.getVersion(), message: '正在检查更新...' };
   } catch (err) {
-    return { status: 'error', message: err?.message || '检查更新失败。' };
+    return { status: 'error', message: formatUpdaterError(err) };
   }
 });
 

@@ -280,7 +280,7 @@ export const PreviewPane = React.forwardRef<PreviewPaneHandle, PreviewPaneProps>
       }, 1500);
     }, []);
 
-    // Ensure even atomic unbreakable wide blocks (e.g., large matrices) never overflow or clip in preview/PDF
+    // Ensure even atomic unbreakable wide blocks (e.g., large matrices or two-column IEEE equations) never overflow or clip in preview/PDF
     const fitOversizedEquations = useCallback(() => {
       const root = paperRef.current;
       if (!root) return;
@@ -289,12 +289,22 @@ export const PreviewPane = React.forwardRef<PreviewPaneHandle, PreviewPaneProps>
         const katexEl = bodyEl.querySelector<HTMLElement>('.katex');
         if (!katexEl) return;
         katexEl.style.fontSize = '';
+        bodyEl.style.overflowX = '';
         const available = bodyEl.clientWidth;
         if (available <= 0) return;
-        const contentWidth = katexEl.scrollWidth;
+        const katexHtmlEl = katexEl.querySelector<HTMLElement>('.katex-html');
+        const contentWidth = Math.max(
+          katexEl.scrollWidth,
+          katexHtmlEl ? katexHtmlEl.scrollWidth : 0,
+          bodyEl.scrollWidth,
+        );
         if (contentWidth > available + 2) {
-          const ratio = Math.max(0.62, Math.min(1, (available - 4) / contentWidth));
+          const ratio = Math.max(0.5, Math.min(1, (available - 4) / contentWidth));
           katexEl.style.fontSize = `${(ratio * 100).toFixed(1)}%`;
+          // If still wider after 50% scale, enable smooth scroll instead of clipping past the column edge
+          if (Math.max(katexEl.scrollWidth, bodyEl.scrollWidth) > available + 2) {
+            bodyEl.style.overflowX = 'auto';
+          }
         }
       });
     }, []);

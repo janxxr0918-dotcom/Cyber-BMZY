@@ -447,16 +447,413 @@ function splitTopLevelMathRows(body: string): string[] {
   return rows;
 }
 
-function normalizeMathTex(rawTex: string, displayMode: boolean): string {
+/**
+ * Sanitize a LaTeX array/tabular column specification so KaTeX accepts it cleanly.
+ * Expands `*{n}{spec}`, strips `@{...}`, `!{...}`, `>{...}`, `<{...}`, converts `p{...}`/`m{...}`/`b{...}`/`X`/`S` to `l`,
+ * and keeps only KaTeX-supported alignment/divider tokens (`l`, `c`, `r`, `|`, `:`).
+ */
+export function sanitizeArrayColumnSpec(rawSpec: string): string {
+  // Expand *{n}{subspec} up to 4 nested passes
+  let spec = rawSpec;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    let out = '';
+    for (let i = 0; i < spec.length; i++) {
+      if (spec[i] === '*') {
+        let j = i + 1;
+        while (j < spec.length && /\s/.test(spec[j])) j++;
+        const countArg = extractBraced(spec, j);
+        if (countArg) {
+          let k = countArg.endIndex;
+          while (k < spec.length && /\s/.test(spec[k])) k++;
+          const bodyArg = extractBraced(spec, k);
+          if (bodyArg) {
+            const repeatCount = Math.min(24, Math.max(0, parseInt(countArg.content.trim(), 10) || 0));
+            out += bodyArg.content.repeat(repeatCount);
+            i = bodyArg.endIndex - 1;
+            changed = true;
+            continue;
+          }
+        }
+      }
+      out += spec[i];
+    }
+    spec = out;
+    if (!changed) break;
+  }
+
+  let sanitized = '';
+  for (let i = 0; i < spec.length; i++) {
+    const ch = spec[i];
+    if (ch === '@' || ch === '!' || ch === '>' || ch === '<') {
+      let j = i + 1;
+      while (j < spec.length && /\s/.test(spec[j])) j++;
+      if (spec[j] === '{') {
+        const arg = extractBraced(spec, j);
+        if (arg) {
+          i = arg.endIndex - 1;
+          continue;
+        }
+      }
+      continue;
+    }
+    if (ch === 'p' || ch === 'm' || ch === 'b') {
+      let j = i + 1;
+      while (j < spec.length && /\s/.test(spec[j])) j++;
+      if (spec[j] === '{') {
+        const arg = extractBraced(spec, j);
+        if (arg) {
+          sanitized += 'l';
+          i = arg.endIndex - 1;
+          continue;
+        }
+      }
+    }
+    if (ch === 'X' || ch === 'S') {
+      sanitized += 'l';
+      continue;
+    }
+    if (ch === 'l' || ch === 'c' || ch === 'r' || ch === '|' || ch === ':') {
+      sanitized += ch;
+    }
+  }
+
+  return /[lcr]/.test(sanitized) ? sanitized : 'l';
+}
+
+/**
+ * Rewrite unsupported column specs inside \begin{array} / \begin{darray} (e.g. `{@{}l@{\;}l@{}}`)
+ * into KaTeX-compatible column specs (`{ll}`) using balanced brace parsing.
+ */
+export function sanitizeLatexArraySpecs(tex: string): string {
+  const re = /\\begin\{(d?array)\}/g;
+  let out = '';
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(tex)) !== null) {
+    const afterBegin = match.index + match[0].length;
+    let cursor = afterBegin;
+    while (cursor < tex.length && /\s/.test(tex[cursor])) cursor++;
+    // Optional vertical alignment [t], [c], [b]
+    if (tex[cursor] === '[') {
+      const closeBracket = tex.indexOf(']', cursor);
+      if (closeBracket !== -1) {
+        cursor = closeBracket + 1;
+        while (cursor < tex.length && /\s/.test(tex[cursor])) cursor++;
+      }
+    }
+    if (tex[cursor] === '{') {
+      const specArg = extractBraced(tex, cursor);
+      if (specArg) {
+        const cleanSpec = sanitizeArrayColumnSpec(specArg.content);
+        out += tex.slice(lastIdx, cursor) + `{${cleanSpec}}`;
+        lastIdx = specArg.endIndex;
+        re.lastIndex = specArg.endIndex;
+        continue;
+      }
+    }
+  }
+
+  return out + tex.slice(lastIdx);
+}
+
+/**
+ * Safely unwrap commands like \resizebox{w}{h}{body} or \scalebox{s}[v]{body}
+ * using balanced brace extraction so nested math environments remain intact.
+ */
+function unwrapBalancedCommandArg(
+  tex: string,
+  cmdName: string,
+  keepArgIndex: number,
+  totalArgs: number,
+  allowOptAfterFirst = false,
+): string {
+  const needle = `\\${cmdName}`;
+  let result = tex;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    let out = '';
+    let i = 0;
+    while (i < result.length) {
+      const idx = result.indexOf(needle, i);
+      if (idx === -1) {
+        out += result.slice(i);
+        break;
+      }
+      const nextChar = result[idx + needle.length];
+      if (nextChar && /[a-zA-Z]/.test(nextChar)) {
+        out += result.slice(i, idx + needle.length);
+        i = idx + needle.length;
+        continue;
+      }
+      let cursor = idx + needle.length;
+      const args: string[] = [];
+      let ok = true;
+      for (let a = 0; a < totalArgs; a++) {
+        while (cursor < result.length && /\s/.test(result[cursor])) cursor++;
+        if (allowOptAfterFirst && a === 1 && result[cursor] === '[') {
+          const closeB = result.indexOf(']', cursor);
+          if (closeB !== -1) {
+            cursor = closeB + 1;
+            while (cursor < result.length && /\s/.test(result[cursor])) cursor++;
+          }
+        }
+        const braced = extractBraced(result, cursor);
+        if (!braced) {
+          ok = false;
+          break;
+        }
+        args.push(braced.content);
+        cursor = braced.endIndex;
+      }
+      if (ok && args[keepArgIndex] !== undefined) {
+        let inner = args[keepArgIndex].trim();
+        if (inner.startsWith('$$') && inner.endsWith('$$') && inner.length >= 4) {
+          inner = inner.slice(2, -2).trim();
+        } else if (inner.startsWith('$') && inner.endsWith('$') && inner.length >= 2) {
+          inner = inner.slice(1, -1).trim();
+        } else if (inner.startsWith('\\(') && inner.endsWith('\\)') && inner.length >= 4) {
+          inner = inner.slice(2, -2).trim();
+        }
+        out += result.slice(i, idx) + inner;
+        i = cursor;
+        changed = true;
+      } else {
+        out += result.slice(i, idx + needle.length);
+        i = idx + needle.length;
+      }
+    }
+    result = out;
+    if (!changed) break;
+  }
+  return result;
+}
+
+/**
+ * Convert \intertext{...} and \shortintertext{...} into KaTeX-compatible \text{...}.
+ */
+function replaceIntertextCommands(tex: string): string {
+  let result = tex;
+  for (const cmd of ['\\shortintertext', '\\intertext']) {
+    let out = '';
+    let i = 0;
+    while (i < result.length) {
+      const idx = result.indexOf(cmd, i);
+      if (idx === -1) {
+        out += result.slice(i);
+        break;
+      }
+      let cursor = idx + cmd.length;
+      while (cursor < result.length && /\s/.test(result[cursor])) cursor++;
+      const arg = extractBraced(result, cursor);
+      if (!arg) {
+        out += result.slice(i, idx + cmd.length);
+        i = idx + cmd.length;
+        continue;
+      }
+      const before = out + result.slice(i, idx);
+      const after = result.slice(arg.endIndex);
+      const hasLeadingBreak = /\\\\\s*$|\\begin\{[a-zA-Z*]+\}\s*$/.test(before.trimEnd());
+      const hasTrailingBreak = /^\s*(\\\\|\\end\{[a-zA-Z*]+\})/.test(after);
+      const prefix = before.trim().length > 0 && !hasLeadingBreak ? ' \\\\ ' : '';
+      const suffix = after.trim().length > 0 && !hasTrailingBreak ? ' \\\\ ' : '';
+      out += result.slice(i, idx) + `${prefix}\\text{${arg.content}}${suffix}`;
+      i = arg.endIndex;
+    }
+    result = out;
+  }
+  return result;
+}
+
+/**
+ * Convert \begin{numcases}{LHS}...\end{numcases} and subnumcases into standard equation + cases.
+ */
+function convertNumcasesEnvironments(source: string): string {
+  const re = /\\begin\{(subnumcases|numcases)\}/g;
+  let out = '';
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(source)) !== null) {
+    const envName = match[1];
+    let cursor = match.index + match[0].length;
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor++;
+    const lhsArg = extractBraced(source, cursor);
+    if (!lhsArg) continue;
+    const endTag = `\\end{${envName}}`;
+    const endIdx = source.indexOf(endTag, lhsArg.endIndex);
+    if (endIdx === -1) continue;
+    const inner = source.slice(lhsArg.endIndex, endIdx);
+    const replacement = `\\begin{equation}${lhsArg.content}\\begin{cases}${inner}\\end{cases}\\end{equation}`;
+    out += source.slice(lastIdx, match.index) + replacement;
+    lastIdx = endIdx + endTag.length;
+    re.lastIndex = lastIdx;
+  }
+  return out + source.slice(lastIdx);
+}
+
+/**
+ * Extract KaTeX-compatible math macros from preamble (\newcommand, \renewcommand, \providecommand,
+ * \DeclareMathOperator, simple \def) merged with standard academic control/optimization defaults.
+ */
+export function extractPreambleMacros(cleaned: string): Record<string, string> {
+  const macros: Record<string, string> = {
+    '\\Sym': '\\operatorname{Sym}',
+    '\\col': '\\operatorname{col}',
+    '\\diag': '\\operatorname{diag}',
+    '\\He': '\\operatorname{He}',
+    '\\tr': '\\operatorname{tr}',
+    '\\rank': '\\operatorname{rank}',
+    '\\sgn': '\\operatorname{sgn}',
+    '\\argmin': '\\operatorname*{arg\\,min}',
+    '\\argmax': '\\operatorname*{arg\\,max}',
+    '\\bm': '\\boldsymbol',
+    '\\mathbbm': '\\mathbb',
+    '\\mathscr': '\\mathcal',
+    '\\qedhere': '',
+  };
+
+  const beginDocIdx = cleaned.indexOf('\\begin{document}');
+  const scope = beginDocIdx !== -1 ? cleaned.slice(0, beginDocIdx) : cleaned;
+
+  const isSafeKatexBody = (name: string, body: string): boolean => {
+    if (!body) return true;
+    // Skip internal TeX hacks or self-referential macros that can cause KaTeX infinite expansion
+    if (/@|\\if[a-zA-Z]*|\\expandafter|\\csname|\\makeat/.test(body)) return false;
+    const selfRef = new RegExp(`\\\\${name}(?![a-zA-Z])`);
+    if (selfRef.test(body)) return false;
+    return true;
+  };
+
+  // \newcommand, \renewcommand, \providecommand (optional *, braced or unbraced cmd, optional [n])
+  const newCmdRe = /\\(?:re|provide)?newcommand\*?\s*(?:\{\\([a-zA-Z]+)\}|\\([a-zA-Z]+))\s*(?:\[(\d+)\]\s*)?(?:\[[^\]]*\]\s*)?(?=\{)/g;
+  let m: RegExpExecArray | null;
+  while ((m = newCmdRe.exec(scope)) !== null) {
+    const name = m[1] || m[2];
+    const fullMatch = m[0];
+    // Skip definitions with optional default parameter [n][default] which KaTeX macros don't support
+    const bracketCount = (fullMatch.match(/\[/g) || []).length;
+    const bodyStart = m.index + fullMatch.length;
+    const bodyArg = extractBraced(scope, bodyStart);
+    if (!bodyArg) continue;
+    if (bracketCount <= 1 && isSafeKatexBody(name, bodyArg.content)) {
+      macros[`\\${name}`] = bodyArg.content;
+    }
+    newCmdRe.lastIndex = bodyArg.endIndex;
+  }
+
+  // \DeclareMathOperator and \DeclareMathOperator*
+  const opRe = /\\DeclareMathOperator(\*)?\s*(?:\{\\([a-zA-Z]+)\}|\\([a-zA-Z]+))\s*(?=\{)/g;
+  while ((m = opRe.exec(scope)) !== null) {
+    const starred = Boolean(m[1]);
+    const name = m[2] || m[3];
+    const bodyStart = m.index + m[0].length;
+    const bodyArg = extractBraced(scope, bodyStart);
+    if (!bodyArg) continue;
+    if (isSafeKatexBody(name, bodyArg.content)) {
+      macros[`\\${name}`] = starred
+        ? `\\operatorname*{${bodyArg.content}}`
+        : `\\operatorname{${bodyArg.content}}`;
+    }
+    opRe.lastIndex = bodyArg.endIndex;
+  }
+
+  // Parameterless \def\cmd{body}
+  const defRe = /\\def\\([a-zA-Z]+)\s*(?=\{)/g;
+  while ((m = defRe.exec(scope)) !== null) {
+    const name = m[1];
+    const bodyStart = m.index + m[0].length;
+    const bodyArg = extractBraced(scope, bodyStart);
+    if (!bodyArg) continue;
+    if (isSafeKatexBody(name, bodyArg.content)) {
+      macros[`\\${name}`] = bodyArg.content;
+    }
+    defRe.lastIndex = bodyArg.endIndex;
+  }
+
+  return macros;
+}
+
+interface TheoremDef {
+  zh: string;
+  en: string;
+  unnumbered?: boolean;
+}
+
+/**
+ * Build theorem-like environment map from built-in long/short academic aliases
+ * plus any \newtheorem declarations in the document preamble.
+ */
+function extractPreambleTheorems(cleaned: string): Record<string, TheoremDef> {
+  const defs: Record<string, TheoremDef> = {
+    theorem: { zh: '定理', en: 'Theorem' },
+    thm: { zh: '定理', en: 'Theorem' },
+    lemma: { zh: '引理', en: 'Lemma' },
+    lem: { zh: '引理', en: 'Lemma' },
+    proposition: { zh: '命题', en: 'Proposition' },
+    prop: { zh: '命题', en: 'Proposition' },
+    definition: { zh: '定义', en: 'Definition' },
+    defn: { zh: '定义', en: 'Definition' },
+    def: { zh: '定义', en: 'Definition' },
+    corollary: { zh: '推论', en: 'Corollary' },
+    cor: { zh: '推论', en: 'Corollary' },
+    coro: { zh: '推论', en: 'Corollary' },
+    remark: { zh: '注', en: 'Remark' },
+    rem: { zh: '注', en: 'Remark' },
+    rmk: { zh: '注', en: 'Remark' },
+    assumption: { zh: '假设', en: 'Assumption' },
+    assum: { zh: '假设', en: 'Assumption' },
+    assump: { zh: '假设', en: 'Assumption' },
+    example: { zh: '例', en: 'Example' },
+    exmp: { zh: '例', en: 'Example' },
+    exam: { zh: '例', en: 'Example' },
+    ex: { zh: '例', en: 'Example' },
+    problem: { zh: '问题', en: 'Problem' },
+    prob: { zh: '问题', en: 'Problem' },
+    property: { zh: '性质', en: 'Property' },
+    pty: { zh: '性质', en: 'Property' },
+    claim: { zh: '断言', en: 'Claim' },
+    conjecture: { zh: '猜想', en: 'Conjecture' },
+    conj: { zh: '猜想', en: 'Conjecture' },
+    axiom: { zh: '公理', en: 'Axiom' },
+    criterion: { zh: '判据', en: 'Criterion' },
+  };
+
+  const beginDocIdx = cleaned.indexOf('\\begin{document}');
+  const scope = beginDocIdx !== -1 ? cleaned.slice(0, beginDocIdx) : cleaned;
+  const thmRe = /\\newtheorem(\*)?\{([a-zA-Z0-9_-]+)\}(?:\[[^\]]*\])?\{([^}]+)\}(?:\[[^\]]*\])?/g;
+  let m: RegExpExecArray | null;
+  while ((m = thmRe.exec(scope)) !== null) {
+    const unnumbered = Boolean(m[1]);
+    const envName = m[2].trim();
+    const title = m[3].trim();
+    if (envName && title) {
+      defs[envName] = { zh: title, en: title, unnumbered };
+    }
+  }
+  return defs;
+}
+
+export function normalizeMathTex(rawTex: string, displayMode: boolean): string {
   let tex = rawTex
     .replace(/@@SL:\d+@@/g, '')
-    .replace(/\\allowdisplaybreaks\b/g, '')
-    .replace(/\\resizebox\{[^}]*\}\{[^}]*\}\{([\s\S]*)\}/g, '$1')
-    .replace(/\\scalebox\{[^}]*\}(?:\[[^\]]*\])?\{([\s\S]*)\}/g, '$1')
-    .replace(/\\operatorname\{col\}/g, '\\operatorname{col}')
-    .replace(/\\col\b/g, '\\operatorname{col}')
-    .replace(/\\Sym\b/g, '\\operatorname{Sym}')
-    .trim();
+    .replace(/\\allowdisplaybreaks(?:\[\d+\])?/g, '')
+    .replace(/\\displaybreak(?:\[\d+\])?/g, '')
+    .replace(/\\(begingroup|endgroup|bgroup|egroup|qedhere|selectfont)\b/g, '')
+    .replace(/\\(setlength|addtolength|fontsize)\{[^}]*\}\{[^}]*\}/g, '')
+    .replace(/\\hdotsfor(?:\[[^\]]*\])?\{[^}]*\}/g, '\\cdots')
+    .replace(/\\begin\{alignat\*?\}\{[^}]*\}/g, '\\begin{aligned}')
+    .replace(/\\end\{alignat\*?\}/g, '\\end{aligned}')
+    .replace(/\\begin\{alignedat\}\{[^}]*\}/g, '\\begin{aligned}')
+    .replace(/\\end\{alignedat\}/g, '\\end{aligned}')
+    .replace(/\\begin\{subequations\}/g, '')
+    .replace(/\\end\{subequations\}/g, '');
+
+  tex = unwrapBalancedCommandArg(tex, 'resizebox', 2, 3, false);
+  tex = unwrapBalancedCommandArg(tex, 'scalebox', 1, 2, true);
+  tex = replaceIntertextCommands(tex);
+  tex = sanitizeLatexArraySpecs(tex);
+  tex = tex.trim();
 
   if (displayMode) {
     tex = injectMathWrapOpportunities(tex);
@@ -469,6 +866,7 @@ function normalizeMathTex(rawTex: string, displayMode: boolean): string {
 function renderKatexSafe(tex: string, displayMode: boolean, macros: Record<string, string>): string {
   try {
     const normalized = normalizeMathTex(tex, displayMode);
+    if (!normalized) return '';
     return katex.renderToString(normalized, {
       displayMode,
       throwOnError: false,
@@ -514,9 +912,25 @@ export function lintLatex(
   let usesDirectLuaLine: number | null = null;
   let usesCjkUtf8 = false;
 
+  let inVerbatimEnv: string | null = null;
+  let openInlineDollarLine: number | null = null;
+
   for (let idx = 0; idx < lines.length; idx++) {
     const lineNum = idx + 1;
     const rawLine = lines[idx];
+
+    if (inVerbatimEnv) {
+      if (rawLine.includes(`\\end{${inVerbatimEnv}}`)) {
+        inVerbatimEnv = null;
+      }
+      continue;
+    }
+
+    const verbBeginMatch = rawLine.match(/\\begin\{(verbatim|lstlisting)\}/);
+    if (verbBeginMatch && !rawLine.includes(`\\end{${verbBeginMatch[1]}}`)) {
+      inVerbatimEnv = verbBeginMatch[1];
+      continue;
+    }
 
     let line = rawLine;
     for (let i = 0; i < rawLine.length; i++) {
@@ -574,9 +988,10 @@ export function lintLatex(
       }
     }
 
-    // Track braces
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
+    // Track braces (skip \verb|...| inline code)
+    const lineForSyntax = line.replace(/\\verb\|[^|]*\|/g, '');
+    for (let i = 0; i < lineForSyntax.length; i++) {
+      const ch = lineForSyntax[i];
       if (ch === '\\') {
         i++;
         continue;
@@ -601,25 +1016,39 @@ export function lintLatex(
       }
     }
 
-    // Track single-line inline $ parity (excluding $$ and \$)
-    const strippedDouble = line.replace(/\\\$/g, '').replace(/\$\$/g, '');
-    const singleDollarMatches = strippedDouble.match(/\$/g);
-    if (singleDollarMatches && singleDollarMatches.length % 2 !== 0) {
+    // Track inline $ parity across lines within the same paragraph (valid LaTeX allows line-wrapped $...$)
+    const isParagraphBreak =
+      line.trim().length === 0 ||
+      /\\(begin|end)\{(document|equation\*?|align\*?|alignat\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?|figure\*?|table\*?|itemize|enumerate|abstract|proof|pf|IEEEproof)\}/.test(
+        line,
+      );
+    if (isParagraphBreak && openInlineDollarLine !== null) {
       diagnostics.push({
-        id: `dollar-unclosed-${lineNum}`,
-        line: lineNum,
+        id: `dollar-unclosed-${openInlineDollarLine}`,
+        line: openInlineDollarLine,
         severity: 'error',
         category: 'math',
         title: '行内数学公式 $ 未闭合',
-        explanation: `第 ${lineNum} 行包含奇数个 "$" 符号，请确认数学公式是否缺少配对的 "$" 或转义 "\\$"。`,
+        explanation: `第 ${openInlineDollarLine} 行开启的 "$" 在段落结束前未闭合，请确认是否遗漏配对的 "$" 或转义 "\\$"。`,
         source: 'local',
       });
+      openInlineDollarLine = null;
+    }
+
+    const strippedDouble = lineForSyntax.replace(/\\\$/g, '').replace(/\$\$/g, '');
+    const singleDollarMatches = strippedDouble.match(/\$/g);
+    if (singleDollarMatches && singleDollarMatches.length % 2 !== 0) {
+      if (openInlineDollarLine === null) {
+        openInlineDollarLine = lineNum;
+      } else {
+        openInlineDollarLine = null;
+      }
     }
 
     // Track \begin{...} and \end{...}
     const envRegex = /\\(begin|end)\{([a-zA-Z0-9_*]+)\}/g;
     let m: RegExpExecArray | null;
-    while ((m = envRegex.exec(line)) !== null) {
+    while ((m = envRegex.exec(lineForSyntax)) !== null) {
       const kind = m[1];
       const name = m[2];
       if (kind === 'begin') {
@@ -656,6 +1085,18 @@ export function lintLatex(
         }
       }
     }
+  }
+
+  if (openInlineDollarLine !== null) {
+    diagnostics.push({
+      id: `dollar-unclosed-${openInlineDollarLine}`,
+      line: openInlineDollarLine,
+      severity: 'error',
+      category: 'math',
+      title: '行内数学公式 $ 未闭合',
+      explanation: `第 ${openInlineDollarLine} 行开启的 "$" 直到文档末尾仍未闭合，请确认是否遗漏配对的 "$" 或转义 "\\$"。`,
+      source: 'local',
+    });
   }
 
   // Overleaf-style compiler compatibility checks
@@ -755,21 +1196,28 @@ export function lintLatex(
     });
   }
 
-  // Validate math expressions via KaTeX strict parse
+  // Validate math expressions via KaTeX using the exact same normalization and preamble macros as compileLatex
   const cleaned = stripComments(source);
+  const lintMacros = extractPreambleMacros(cleaned);
+  const mathSource = convertNumcasesEnvironments(cleaned);
   const mathChecks: Array<{ tex: string; display: boolean; index: number }> = [];
 
   const displayRegex = /\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]/g;
   let dm: RegExpExecArray | null;
-  while ((dm = displayRegex.exec(cleaned)) !== null) {
+  while ((dm = displayRegex.exec(mathSource)) !== null) {
     mathChecks.push({ tex: dm[1] ?? dm[2] ?? '', display: true, index: dm.index });
   }
 
-  const envMathRegex = /\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g;
+  const envMathRegex =
+    /\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g;
   let em: RegExpExecArray | null;
-  while ((em = envMathRegex.exec(cleaned)) !== null) {
+  while ((em = envMathRegex.exec(mathSource)) !== null) {
     const envName = em[1];
-    let body = em[2]
+    let body = em[2];
+    if (envName.startsWith('alignat')) {
+      body = body.replace(/^\s*\{[^}]*\}/, '');
+    }
+    body = body
       .replace(/\\label\{[^}]*\}/g, '')
       .replace(/\\(notag|nonumber)\b/g, '')
       .replace(/\\tag\*?\{[^}]*\}/g, '');
@@ -782,14 +1230,17 @@ export function lintLatex(
   }
 
   for (const check of mathChecks) {
+    const normalized = normalizeMathTex(check.tex, check.display);
+    if (!normalized) continue;
     try {
-      katex.renderToString(check.tex.trim(), {
+      katex.renderToString(normalized, {
         displayMode: check.display,
         throwOnError: true,
         strict: false,
+        macros: { ...lintMacros },
       });
     } catch (err: unknown) {
-      const lineNum = cleaned.slice(0, check.index).split('\n').length;
+      const lineNum = mathSource.slice(0, check.index).split('\n').length;
       const errMsg = err instanceof Error ? err.message.replace(/^KaTeX parse error:\s*/i, '') : String(err);
       diagnostics.push({
         id: `katex-err-${lineNum}-${diagnostics.length}`,
@@ -925,10 +1376,11 @@ export function compileLatex(
   const documentClass = docClassMatch?.[2]?.trim() ?? 'article';
   const isBeamer = documentClass === 'beamer';
   const isTwoColumn = docOptions.includes('twocolumn') || documentClass === 'IEEEtran';
+  const cjkCharHits = cleaned.match(/[\u4e00-\u9fff]/g);
   const isCjk =
     documentClass.startsWith('ctex') ||
     /\\usepackage(\[[^\]]*\])?\{[^}]*(ctex|xeCJK|CJK|luatexja)/.test(cleaned) ||
-    /[\u4e00-\u9fff]/.test(cleaned);
+    (cjkCharHits !== null && cjkCharHits.length >= 8);
 
   compileLog.push({
     level: 'info',
@@ -936,13 +1388,9 @@ export function compileLatex(
     message: `文档类 \\documentclass{${documentClass}}${isTwoColumn ? ' (双栏)' : ''}${isBeamer ? ' (演示文稿)' : ''}${isCjk ? ' · CJK 中文环境已激活' : ''}`,
   });
 
-  // Parse simple \newcommand macros
-  const macros: Record<string, string> = {};
-  const macroRegex = /\\newcommand\{\\([a-zA-Z]+)\}\{([^{}]*)\}/g;
-  let mm: RegExpExecArray | null;
-  while ((mm = macroRegex.exec(cleaned)) !== null) {
-    macros[`\\${mm[1]}`] = mm[2];
-  }
+  // Extract preamble macros (\newcommand, \renewcommand, \providecommand, \DeclareMathOperator) + academic defaults
+  const macros = extractPreambleMacros(cleaned);
+  const thmDefs = extractPreambleTheorems(cleaned);
 
   // Extract preamble metadata
   const extractMeta = (cmd: string): string => {
@@ -957,7 +1405,7 @@ export function compileLatex(
   const rawDate = extractMeta('date');
   const formattedDate =
     rawDate === '\\today' || !rawDate
-      ? new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+      ? new Date().toLocaleDateString(isCjk ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' })
       : rawDate;
 
   // Collect BibTeX / Biber entries from \addbibresource{...} or \bibliography{...}
@@ -1100,11 +1548,11 @@ export function compileLatex(
 
     s = s.replace(/@@LATEXBLOCK_\d+@@/g, (m) => stash(m));
 
-    // Inline math: \( ... \) and $ ... $
+    // Inline math: \( ... \) and $ ... $ (supports line-wrapped inline math within a paragraph)
     s = s.replace(/\\\(([\s\S]*?)\\\)/g, (_, tex) =>
       stash(`<span class="latex-inline-math">${renderKatexSafe(tex, false, macros)}</span>`),
     );
-    s = s.replace(/(?<!\\)\$(?!\$)([^\n$]+?)(?<!\\)\$/g, (_, tex) =>
+    s = s.replace(/(?<!\\)\$(?!\$)((?:[^$\n]|\n(?!\s*\n))+?)(?<!\\)\$/g, (_, tex) =>
       stash(`<span class="latex-inline-math">${renderKatexSafe(tex, false, macros)}</span>`),
     );
 
@@ -1141,6 +1589,7 @@ export function compileLatex(
     // Replace nested inline commands iteratively
     for (let pass = 0; pass < 4; pass++) {
       s = s
+        .replace(/\\IEEEPARstart\{([^{}]*)\}\{([^{}]*)\}/g, '<strong>$1</strong>$2')
         .replace(/\\textbf\{([^{}]*)\}/g, '<strong>$1</strong>')
         .replace(/\\textit\{([^{}]*)\}/g, '<em>$1</em>')
         .replace(/\\emph\{([^{}]*)\}/g, '<em>$1</em>')
@@ -1169,8 +1618,11 @@ export function compileLatex(
         .replace(/\\cite[a-z]*(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_, keys) => `@@CITE_${keys.trim()}@@`)
         .replace(/\\label\{([^{}]*)\}/g, '')
         .replace(/\\bibliographystyle\{[^}]*\}/g, '')
+        .replace(/\\(setlength|addtolength|fontsize)\{[^}]*\}\{[^}]*\}/g, '')
+        .replace(/\\(thispagestyle|pagestyle)\{[^}]*\}/g, '')
+        .replace(/\\(allowdisplaybreaks|pagebreak|nopagebreak|linebreak|nolinebreak)(?:\[\d+\])?/g, '')
         .replace(
-          /\\(noindent|centering|raggedright|raggedleft|clearpage|newpage|vspace\*?\{[^}]*\}|hspace\*?\{[^}]*\}|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|itshape|rmfamily|sffamily)\b/g,
+          /\\(noindent|centering|raggedright|raggedleft|clearpage|newpage|vspace\*?\{[^}]*\}|hspace\*?\{[^}]*\}|smallskip|medskip|bigskip|vfill|hfill|begingroup|endgroup|bgroup|egroup|selectfont|normalfont|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|itshape|upshape|mdseries|rmfamily|sffamily|ttfamily|scshape|slshape|sloppy|fussy|flushbottom|raggedbottom|IEEEpeerreviewmaketitle|qedhere)\b/g,
           '',
         );
     }
@@ -1231,14 +1683,22 @@ export function compileLatex(
     },
   );
 
-  // Unwrap subequations wrapper cleanly
-  body = body.replace(/\\begin\{subequations\}([\s\S]*?)\\end\{subequations\}/g, '$1');
+  // Unwrap subequations & layout wrappers, convert numcases/subnumcases, and strip pure grouping directives
+  body = body
+    .replace(/\\begin\{subequations\}([\s\S]*?)\\end\{subequations\}/g, '$1')
+    .replace(/\\(begingroup|endgroup|bgroup|egroup)\b/g, '')
+    .replace(/\\(setlength|addtolength|fontsize)\{[^}]*\}\{[^}]*\}/g, '')
+    .replace(/\\allowdisplaybreaks(?:\[\d+\])?/g, '');
+  body = convertNumcasesEnvironments(body);
 
-  // Display math environments: equation, align, gather, multline, flalign, eqnarray
+  // Display math environments: equation, align, alignat, gather, multline, flalign, eqnarray
   body = body.replace(
-    /\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g,
-    (full, envName: string, content: string, offset: number, whole: string) => {
+    /\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g,
+    (full, envName: string, rawContent: string, offset: number, whole: string) => {
       const span = getBlockLineSpan(full, whole, offset);
+      const content = envName.startsWith('alignat')
+        ? rawContent.replace(/^\s*\{[^}]*\}/, '')
+        : rawContent;
       const numberedEnv = !envName.endsWith('*');
       const isMultiRowEnv =
         envName.startsWith('align') ||
@@ -1527,52 +1987,65 @@ export function compileLatex(
     },
   );
 
-  // Theorem-like environments
-  const thmLabels: Record<string, { zh: string; en: string }> = {
-    theorem: { zh: '定理', en: 'Theorem' },
-    lemma: { zh: '引理', en: 'Lemma' },
-    proposition: { zh: '命题', en: 'Proposition' },
-    definition: { zh: '定义', en: 'Definition' },
-    corollary: { zh: '推论', en: 'Corollary' },
-    example: { zh: '例', en: 'Example' },
-    remark: { zh: '注', en: 'Remark' },
-  };
-  body = body.replace(
-    /\\begin\{(theorem|lemma|proposition|definition|corollary|example|remark)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/g,
-    (full, kind: string, optTitle: string | undefined, content: string, offset: number, whole: string) => {
-      const span = getBlockLineSpan(full, whole, offset);
-      const cleanRaw = stripLineMarkers(content);
-      thmCounter++;
-      const labelMatch = cleanRaw.match(/\\label\{([^}]*)\}/);
-      const labelKey = labelMatch ? labelMatch[1].trim() : '';
-      const cleanBody = cleanRaw.replace(/\\label\{[^}]*\}/g, '').trim();
-      const head = isCjk ? thmLabels[kind].zh : thmLabels[kind].en;
-      const subtitle = optTitle ? `（${renderInline(optTitle)}）` : '';
-      const renderedBody = renderInline(cleanBody);
-      if (labelKey) {
-        labels[labelKey] = String(thmCounter);
-        labelPreviews[labelKey] = {
-          num: String(thmCounter),
-          html: `<strong>${head} ${thmCounter}${subtitle}</strong> ${renderedBody}`,
-          line: span.startLine,
-        };
-      }
-      const labelAttr = labelKey ? ` data-latex-label="${escapeHtml(labelKey)}"` : '';
-      return `\n\n${hold(`<div class="latex-theorem latex-synctex-block"${labelAttr}${syncAttrs(span.startLine, span.endLine)}><span class="latex-theorem-head">${head} ${thmCounter}${subtitle}</span> ${renderedBody}</div>`)}\n\n`;
-    },
-  );
+  // Theorem-like environments (built-in long/short aliases + preamble \newtheorem declarations)
+  const thmCounters: Record<string, number> = {};
+  const thmEnvNames = Object.keys(thmDefs)
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (thmEnvNames.length > 0) {
+    const thmRegex = new RegExp(
+      `\\\\begin\\{(${thmEnvNames.join('|')})\\}(?:\\[([^\\]]*)\\])?([\\s\\S]*?)\\\\end\\{\\1\\}`,
+      'g',
+    );
+    body = body.replace(
+      thmRegex,
+      (full, kind: string, optTitle: string | undefined, content: string, offset: number, whole: string) => {
+        const span = getBlockLineSpan(full, whole, offset);
+        const def = thmDefs[kind];
+        const cleanRaw = stripLineMarkers(content);
+        const isNumbered = !def?.unnumbered;
+        let currentNum = '';
+        if (isNumbered) {
+          thmCounter++;
+          thmCounters[kind] = (thmCounters[kind] ?? 0) + 1;
+          currentNum = String(thmCounters[kind]);
+        }
+        const labelMatch = cleanRaw.match(/\\label\{([^}]*)\}/);
+        const labelKey = labelMatch ? labelMatch[1].trim() : '';
+        const cleanBody = cleanRaw.replace(/\\label\{[^}]*\}/g, '').trim();
+        const head = def ? (isCjk ? def.zh : def.en) : kind;
+        const headWithNum = currentNum ? `${head} ${currentNum}` : head;
+        const subtitle = optTitle
+          ? isCjk
+            ? `（${renderInline(optTitle)}）`
+            : ` (${renderInline(optTitle)})`
+          : '';
+        const renderedBody = renderInline(cleanBody);
+        if (labelKey) {
+          labels[labelKey] = currentNum || head;
+          labelPreviews[labelKey] = {
+            num: currentNum || '•',
+            html: `<strong>${headWithNum}${subtitle}</strong> ${renderedBody}`,
+            line: span.startLine,
+          };
+        }
+        const labelAttr = labelKey ? ` data-latex-label="${escapeHtml(labelKey)}"` : '';
+        return `\n\n${hold(`<div class="latex-theorem latex-synctex-block"${labelAttr}${syncAttrs(span.startLine, span.endLine)}><span class="latex-theorem-head">${headWithNum}${subtitle}${isCjk ? '' : '.'}</span> ${renderedBody}</div>`)}\n\n`;
+      },
+    );
+  }
 
-  // Proof environment
+  // Proof environments (\begin{proof}, \begin{pf}, \begin{IEEEproof})
   body = body.replace(
-    /\\begin\{proof\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{proof\}/g,
-    (full, optTitle: string | undefined, content: string, offset: number, whole: string) => {
+    /\\begin\{(proof|pf|IEEEproof)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/g,
+    (full, _env: string, optTitle: string | undefined, content: string, offset: number, whole: string) => {
       const span = getBlockLineSpan(full, whole, offset);
       const head = optTitle ? renderInline(optTitle) : isCjk ? '证明' : 'Proof';
       return `\n\n${hold(`<div class="latex-proof latex-synctex-block"${syncAttrs(span.startLine, span.endLine)}><span class="latex-proof-head">${head}.</span> ${renderInline(content.trim())}<span class="latex-qed" aria-label="Q.E.D.">&#9633;</span></div>`)}\n\n`;
     },
   );
 
-  // Abstract environment
+  // Abstract & IEEEkeywords environments
   body = body.replace(
     /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/g,
     (full, content: string, offset: number, whole: string) => {
@@ -1585,6 +2058,14 @@ export function compileLatex(
         ? `<div class="latex-keywords"><strong>${isCjk ? '关键词：' : 'Keywords: '}</strong>${renderInline(kwMatch[1])}</div>`
         : '';
       return `\n\n${hold(`<section class="latex-abstract latex-synctex-block"${syncAttrs(span.startLine, span.endLine)}><div class="latex-abstract-title">${absTitle}</div><div class="latex-abstract-body">${renderInline(cleanBody)}</div>${kwHtml}</section>`)}\n\n`;
+    },
+  );
+
+  body = body.replace(
+    /\\begin\{IEEEkeywords\}([\s\S]*?)\\end\{IEEEkeywords\}/g,
+    (full, content: string, offset: number, whole: string) => {
+      const span = getBlockLineSpan(full, whole, offset);
+      return `\n\n${hold(`<div class="latex-keywords latex-synctex-block"${syncAttrs(span.startLine, span.endLine)}><strong>Index Terms—</strong>${renderInline(content.trim())}</div>`)}\n\n`;
     },
   );
 

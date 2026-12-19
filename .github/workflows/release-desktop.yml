@@ -99,6 +99,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --publish always
 
+      - name: Ensure auto-updater metadata files (latest*.yml) are attached to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          YML_FILES=(release/latest*.yml)
+          if [ ${#YML_FILES[@]} -gt 0 ]; then
+            echo "Uploading updater manifests: ${YML_FILES[*]}"
+            gh release upload "${TAG}" "${YML_FILES[@]}" --repo "${REPO}" --clobber || true
+          fi
+
       - name: Upload installer files as Actions Artifacts (backup direct download)
         uses: actions/upload-artifact@v4
         with:

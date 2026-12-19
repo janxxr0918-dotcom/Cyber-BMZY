@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDesktopLauncherFile,
   classifyReleaseAssets,
+  formatDesktopUpdateError,
   isSafeGithubDownloadUrl,
   parseGithubRepoSlug,
   sanitizeLauncherOrigin,
@@ -87,3 +88,19 @@ test('sanitizeLauncherOrigin and buildDesktopLauncherFile prevent injection and 
   assert.equal(linux.filename, 'LuminaTeX.desktop');
   assert.ok(linux.content.includes('[Desktop Entry]'));
 });
+
+test('formatDesktopUpdateError converts verbose GitHub 404 header dumps into concise Chinese guidance', () => {
+  const gh404 =
+    'HttpError: 404 Not Found "For security reasons, actual status maybe not reported, but 404.\\n" Headers: { "server": "github.com", "set-cookie": ["logged_in=no"] }';
+  const msg = formatDesktopUpdateError(gh404);
+  assert.ok(msg.includes('404'));
+  assert.ok(msg.includes('Public'));
+  assert.equal(msg.includes('set-cookie'), false);
+  assert.equal(msg.includes('Headers:'), false);
+
+  assert.ok(formatDesktopUpdateError('Error: net::ERR_INTERNET_DISCONNECTED').includes('网络'));
+  const generic = formatDesktopUpdateError('Something odd happened Headers: { "x-secret": "123" }');
+  assert.equal(generic.includes('x-secret'), false);
+  assert.ok(generic.includes('Something odd happened'));
+});
+

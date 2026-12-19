@@ -1016,8 +1016,22 @@ function DesktopWorkspace() {
     try {
       await signInWithGoogle();
       showToast('已登录 Google 账号，云端同步已开启');
-    } catch {
-      showToast('登录未完成，您可以继续在本地流畅编辑');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('已取消登录，您可以继续在本地流畅编辑');
+      } else if (code === 'auth/popup-blocked') {
+        showToast('登录弹窗被拦截，请允许弹窗或升级到最新版桌面客户端');
+      } else if (code === 'auth/unauthorized-domain') {
+        showToast('当前域名未在登录白名单中，请使用最新版桌面客户端或从正式地址打开');
+      } else if (code === 'auth/network-request-failed') {
+        showToast('无法连接 Google 登录服务，请检查网络或代理设置后重试');
+      } else {
+        showToast('登录未完成，您可以继续在本地流畅编辑');
+      }
     }
   };
 
@@ -1968,7 +1982,7 @@ function DesktopWorkspace() {
         <div
           role="status"
           aria-live="polite"
-          className="no-print fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-medium shadow-xl border border-white/10 dark:border-slate-300"
+          className="no-print fixed bottom-5 right-5 z-50 max-w-md break-words leading-relaxed px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-medium shadow-xl border border-white/10 dark:border-slate-300"
         >
           {toastMessage}
         </div>

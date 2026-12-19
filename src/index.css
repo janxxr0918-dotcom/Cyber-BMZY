@@ -435,7 +435,14 @@ body,
   text-align: center;
   min-width: 0;
   max-width: 100%;
-  overflow: visible;
+  overflow-x: visible;
+  overflow-y: visible;
+  scrollbar-width: thin;
+}
+
+.latex-two-col .latex-display-math-body {
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .latex-display-math-body-left {

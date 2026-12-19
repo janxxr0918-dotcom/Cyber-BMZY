@@ -228,3 +228,68 @@ See \\eqref{eq:a} and \\eqref{eq:b}.
   assert.doesNotMatch(res.html, /latex-math-error/);
 });
 
+test('compiles IEEEtran array {@{}l@{\\;}l@{}}, \\begingroup/\\endgroup, \\begin{thm}/\\newtheorem, and English Proof cleanly with 0 diagnostics', () => {
+  const src = `\\documentclass[twocolumn]{IEEEtran}
+\\newtheorem{thm}{Theorem}
+\\newtheorem{rem}{Remark}
+\\DeclareMathOperator{\\Sym}{Sym}
+\\newcommand{\\norm}[1]{\\left\\|#1\\right\\|}
+\\begin{document}
+\\begin{thm}[Exponential Stability]
+Let the feedback gain $K_d(t)$ satisfy the piecewise bound and multi-line inline condition
+$P_1 > 0,
+P_2 > 0$.
+\\begingroup
+\\begin{equation}
+\\label{eq:kd}
+K_d(t)=\\left\\{ \\begin{array}{@{}l@{\\;}l@{}}
+K_{d\\max}, & K_d(t)\\ge K_{d\\max},\\\\[3pt]
+e^{-(\\tau_1L_1)^{\\tau_2}(\\tau_3R_c)^{\\tau_4}}P_{(L_1,R_c)}, & K_d(t)<K_{d\\max},
+\\end{array}\\right.
+\\end{equation}
+\\endgroup
+Then $\\norm{x(t)}$ converges with $\\Sym\\{P\\} < 0$.
+\\end{thm}
+\\begin{pf}
+Follows directly from \\eqref{eq:kd}.
+\\end{pf}
+\\begin{rem}
+The gain is bounded.
+\\end{rem}
+\\end{document}`;
+
+  const res = compileLatex(src);
+  assert.equal(res.diagnostics.length, 0, `Unexpected diagnostics: ${JSON.stringify(res.diagnostics)}`);
+  assert.equal(res.isCjk, false);
+  assert.doesNotMatch(res.html, /latex-math-error/);
+  assert.doesNotMatch(res.html, /katex-error/);
+  assert.doesNotMatch(res.html, /\\begingroup|\\endgroup|\\end\{thm\}/);
+  assert.match(res.html, /Theorem 1 \(Exponential Stability\)/);
+  assert.match(res.html, /Remark 1/);
+  assert.match(res.html, /Proof\./);
+  assert.doesNotMatch(res.html, /证明\./);
+  assert.match(res.html, /\(1\)/);
+});
+
+test('supports advanced array *{n}{spec}, alignat, numcases, \\resizebox, \\mathbbm, and \\bm without lint or compile errors', () => {
+  const src = `\\documentclass{article}
+\\usepackage{amsmath,amssymb}
+\\begin{document}
+\\begin{equation}
+\\resizebox{\\linewidth}{!}{$A = \\begin{array}{*{3}{c}|p{2cm}} 1 & 2 & 3 & x \\end{array}$}
+\\end{equation}
+\\begin{alignat}{2}
+  \\bm{x} &= \\mathbbm{1}_n & \\qquad \\diag(a, b) &= \\He(M)
+\\end{alignat}
+\\begin{numcases}{f(x)=}
+  x^2, & x \\ge 0 \\\\
+  -x^2, & x < 0
+\\end{numcases}
+\\end{document}`;
+
+  const res = compileLatex(src);
+  assert.equal(res.diagnostics.length, 0, `Unexpected diagnostics: ${JSON.stringify(res.diagnostics)}`);
+  assert.doesNotMatch(res.html, /latex-math-error/);
+  assert.doesNotMatch(res.html, /katex-error/);
+  assert.equal(res.stats.equationCount, 3);
+});

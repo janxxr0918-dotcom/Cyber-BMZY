@@ -19,10 +19,11 @@ import {
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import type { PWAUpdateState } from '../hooks/usePWAUpdate';
 import { useDesktopElectronUpdate } from '../hooks/useDesktopUpdate';
-import type {
-  GithubReleaseAssetItem,
-  ParsedGithubRelease,
-  ParsedGithubRepo,
+import {
+  formatDesktopUpdateError,
+  type GithubReleaseAssetItem,
+  type ParsedGithubRelease,
+  type ParsedGithubRepo,
 } from '../utils/desktopReleaseHelpers';
 
 const SAVED_REPO_STORAGE_KEY = 'luminatex_github_release_repo_v1';
@@ -105,7 +106,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
         return;
       }
       const res = await electronUpdate.checkForUpdates();
-      if (res?.message) {
+      if (res?.status === 'error') {
+        onToast?.(formatDesktopUpdateError(res.message));
+      } else if (res?.message) {
         onToast?.(res.message);
       }
       return;

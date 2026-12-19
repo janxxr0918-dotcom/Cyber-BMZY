@@ -275,3 +275,47 @@ export function buildDesktopLauncherFile(
     content,
   };
 }
+
+/**
+ * Convert verbose electron-updater errors (which often include raw HTTP headers/cookies)
+ * into concise, actionable Chinese feedback without leaking raw response headers.
+ */
+export function formatDesktopUpdateError(rawError: unknown): string {
+  const raw = typeof rawError === 'string'
+    ? rawError
+    : rawError instanceof Error
+      ? rawError.message
+      : String(rawError ?? '');
+  const text = raw.trim();
+  if (!text) return '检查更新暂不可用，请稍后重试。';
+
+  const lower = text.toLowerCase();
+  if (
+    lower.includes('404') ||
+    lower.includes('latest.yml') ||
+    lower.includes('actual status maybe not reported') ||
+    lower.includes('cannot find latest')
+  ) {
+    return '无法获取更新清单（404）：请确认你的 GitHub 仓库已设为公开（Public），且 Releases 中已生成正式安装包。';
+  }
+  if (
+    lower.includes('enotfound') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnrefused') ||
+    lower.includes('econnreset') ||
+    lower.includes('err_internet_disconnected') ||
+    lower.includes('err_connection') ||
+    lower.includes('network')
+  ) {
+    return '无法连接 GitHub 更新服务器，请检查网络连接或代理设置后重试。';
+  }
+  if (lower.includes('portable') || lower.includes('appimage') || lower.includes('not supported')) {
+    return '当前便携版不支持原地自动升级，请使用安装版（LuminaTeX-Setup.exe）。';
+  }
+
+  // Strip raw HTTP header dumps if present and cap length
+  const stripped = text.split(/Headers\s*:/i)[0].replace(/\s+/g, ' ').trim();
+  const short = stripped.length > 100 ? `${stripped.slice(0, 100)}…` : stripped;
+  return short ? `检查更新失败：${short}` : '检查更新暂不可用，请稍后重试。';
+}
+
