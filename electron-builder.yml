@@ -10,6 +10,7 @@ files:
   - electron/**/*
   - public/pwa-512x512.png
   - public/icon.svg
+  - firebase-applet-config.json
   - package.json
   - node_modules/**/*
   - '!node_modules/@types/**/*'

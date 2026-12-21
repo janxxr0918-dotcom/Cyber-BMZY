@@ -1,15 +1,38 @@
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { app, BrowserWindow, ipcMain, shell, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, session, net } = require('electron');
+
+const PREFERRED_LOCAL_PORT = 17420;
+const AUTH_PARTITION = 'persist:lumina-auth';
 
 let mainWindow = null;
 let embeddedServerHandle = null;
 let autoUpdater = null;
+let authBridgeSessionInitialized = false;
+let activeAuthFlow = null;
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('desktop:update-status', payload);
   }
+}
+
+function getFirebaseAuthBridgeHost() {
+  try {
+    const cfgPath = path.join(__dirname, '..', 'firebase-applet-config.json');
+    const raw = fs.readFileSync(cfgPath, 'utf8');
+    const cfg = JSON.parse(raw);
+    if (cfg && typeof cfg.projectId === 'string' && cfg.projectId.trim()) {
+      return `${cfg.projectId.trim().toLowerCase()}.web.app`;
+    }
+    if (cfg && typeof cfg.authDomain === 'string' && cfg.authDomain.endsWith('.firebaseapp.com')) {
+      return cfg.authDomain.replace(/\.firebaseapp\.com$/i, '.web.app').toLowerCase();
+    }
+  } catch (err) {
+    console.warn('[Electron] Could not read firebase-applet-config.json:', err?.message || err);
+  }
+  return '';
 }
 
 function isSafeExternalUrl(rawUrl) {
@@ -35,20 +58,55 @@ function isAuthPopupUrl(rawUrl) {
       (host.endsWith('.google.com') &&
         (parsed.pathname.includes('/oauth') ||
           parsed.pathname.includes('/signin') ||
-          parsed.pathname.includes('/ServiceLogin')))
+          parsed.pathname.includes('/ServiceLogin') ||
+          parsed.pathname.includes('/CheckCookie')))
     );
   } catch {
     return false;
   }
 }
 
-function getCleanChromeUserAgent() {
-  const baseUa = session.defaultSession?.getUserAgent?.() || '';
+function getCleanChromeUserAgent(targetSession) {
+  const ses = targetSession || session.defaultSession;
+  const baseUa = ses?.getUserAgent?.() || '';
   return baseUa
     .replace(/\sElectron\/[\d.]+/g, '')
     .replace(/\sLuminaTeX\/[\d.]+/gi, '')
     .replace(/\sreact-example\/[\d.]+/gi, '')
     .trim();
+}
+
+function applyCleanGoogleOAuthHeaders(targetSession) {
+  if (!targetSession) return '';
+  const cleanUa = getCleanChromeUserAgent(targetSession);
+  if (cleanUa) {
+    targetSession.setUserAgent(cleanUa);
+  }
+  targetSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: [
+        'https://accounts.google.com/*',
+        'https://*.google.com/*',
+        'https://*.firebaseapp.com/*',
+        'https://*.web.app/*',
+      ],
+    },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      if (cleanUa) {
+        headers['User-Agent'] = cleanUa;
+      }
+      for (const key of Object.keys(headers)) {
+        const lower = key.toLowerCase();
+        if (lower === 'sec-ch-ua' || lower === 'sec-ch-ua-full-version-list') {
+          const val = String(headers[key] || '');
+          headers[key] = val.replace(/,?\s*"Electron";v="[^"]*"/gi, '').replace(/^,\s*/, '');
+        }
+      }
+      callback({ requestHeaders: headers });
+    },
+  );
+  return cleanUa;
 }
 
 async function startEmbeddedBackend() {
@@ -58,7 +116,227 @@ async function startEmbeddedBackend() {
   if (typeof mod.startServer !== 'function') {
     throw new Error('Embedded server module does not export startServer()');
   }
-  return mod.startServer({ host: '127.0.0.1', port: 0 });
+  // Prefer a deterministic localhost port so Firebase Auth IndexedDB and localStorage persist across restarts
+  try {
+    return await mod.startServer({ host: '127.0.0.1', port: PREFERRED_LOCAL_PORT });
+  } catch {
+    return mod.startServer({ host: '127.0.0.1', port: 0 });
+  }
+}
+
+function ensureAuthBridgeSession(bridgeHost) {
+  const authSession = session.fromPartition(AUTH_PARTITION);
+  if (authBridgeSessionInitialized) return authSession;
+  authBridgeSessionInitialized = true;
+
+  applyCleanGoogleOAuthHeaders(authSession);
+
+  // Serve ONLY the Firebase-authorized `<projectId>.web.app` origin from our local embedded server
+  // so `signInWithPopup` runs on an authorized domain while real `*.firebaseapp.com` and `accounts.google.com`
+  // requests go straight to Google's servers untouched.
+  authSession.protocol.handle('https', async (request) => {
+    try {
+      const parsed = new URL(request.url);
+      if (bridgeHost && parsed.hostname.toLowerCase() === bridgeHost && embeddedServerHandle?.port) {
+        const localUrl = `http://127.0.0.1:${embeddedServerHandle.port}${parsed.pathname}${parsed.search}`;
+        const forwardHeaders = new Headers(request.headers);
+        forwardHeaders.delete('host');
+        const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+        const init = {
+          method: request.method,
+          headers: forwardHeaders,
+        };
+        if (hasBody) {
+          init.body = request.body;
+          init.duplex = 'half';
+        }
+        return net.fetch(localUrl, init);
+      }
+    } catch {
+      // Fall through to standard HTTPS fetch
+    }
+    if (typeof authSession.fetch === 'function') {
+      return authSession.fetch(request, { bypassCustomProtocolHandlers: true });
+    }
+    return net.fetch(request, { bypassCustomProtocolHandlers: true });
+  });
+
+  return authSession;
+}
+
+function startDesktopGoogleSignIn() {
+  if (activeAuthFlow) {
+    if (activeAuthFlow.popupWindow && !activeAuthFlow.popupWindow.isDestroyed()) {
+      activeAuthFlow.popupWindow.focus();
+    } else if (activeAuthFlow.bridgeWindow && !activeAuthFlow.bridgeWindow.isDestroyed()) {
+      activeAuthFlow.bridgeWindow.show();
+      activeAuthFlow.bridgeWindow.focus();
+    }
+    return activeAuthFlow.promise;
+  }
+
+  const bridgeHost = getFirebaseAuthBridgeHost();
+  if (!bridgeHost || !embeddedServerHandle?.port) {
+    return Promise.resolve({
+      ok: false,
+      code: 'auth/internal-error',
+      message: '未找到桌面端登录配置，请重启客户端后重试。',
+    });
+  }
+
+  const authSession = ensureAuthBridgeSession(bridgeHost);
+  const cleanUa = getCleanChromeUserAgent(authSession);
+
+  let settled = false;
+  let resolveFlow = null;
+  let timeoutId = null;
+
+  const flowState = {
+    bridgeWindow: null,
+    popupWindow: null,
+    promise: null,
+    finish: (result) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      activeAuthFlow = null;
+      if (flowState.popupWindow && !flowState.popupWindow.isDestroyed()) {
+        try {
+          flowState.popupWindow.close();
+        } catch {
+          // ignore
+        }
+      }
+      if (flowState.bridgeWindow && !flowState.bridgeWindow.isDestroyed()) {
+        try {
+          flowState.bridgeWindow.close();
+        } catch {
+          // ignore
+        }
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.focus();
+      }
+      if (resolveFlow) resolveFlow(result);
+    },
+  };
+
+  flowState.promise = new Promise((resolve) => {
+    resolveFlow = resolve;
+  });
+  activeAuthFlow = flowState;
+
+  const bridgeWindow = new BrowserWindow({
+    width: 440,
+    height: 280,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'LuminaTeX Google 登录',
+    backgroundColor: '#070b14',
+    webPreferences: {
+      partition: AUTH_PARTITION,
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  flowState.bridgeWindow = bridgeWindow;
+
+  bridgeWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAuthPopupUrl(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          autoHideMenuBar: true,
+          title: 'Sign in - Google Accounts',
+          webPreferences: {
+            partition: AUTH_PARTITION,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  bridgeWindow.webContents.on('did-create-window', (popupWin) => {
+    flowState.popupWindow = popupWin;
+    if (cleanUa) {
+      popupWin.webContents.setUserAgent(cleanUa);
+    }
+    popupWin.setMenuBarVisibility(false);
+    popupWin.center();
+    popupWin.focus();
+  });
+
+  bridgeWindow.webContents.on('did-finish-load', async () => {
+    // Poll briefly until React mounts DesktopAuthBridge, then invoke with userGesture=true
+    // so Chromium never blocks window.open() inside signInWithPopup.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (settled || bridgeWindow.isDestroyed()) return;
+      try {
+        const ready = await bridgeWindow.webContents.executeJavaScript(
+          'typeof window.__triggerLuminaGoogleAuth === "function"',
+        );
+        if (ready) {
+          await bridgeWindow.webContents.executeJavaScript(
+            'window.__triggerLuminaGoogleAuth()',
+            true,
+          );
+          return;
+        }
+      } catch {
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!settled && !bridgeWindow.isDestroyed()) {
+      bridgeWindow.show();
+      bridgeWindow.center();
+    }
+  });
+
+  bridgeWindow.webContents.on('did-fail-load', (_e, _code, desc) => {
+    flowState.finish({
+      ok: false,
+      code: 'auth/network-request-failed',
+      message: `无法打开登录页面：${desc || '网络错误'}`,
+    });
+  });
+
+  bridgeWindow.on('closed', () => {
+    flowState.finish({
+      ok: false,
+      code: 'auth/popup-closed-by-user',
+      message: '已取消登录',
+    });
+  });
+
+  timeoutId = setTimeout(() => {
+    flowState.finish({
+      ok: false,
+      code: 'auth/popup-closed-by-user',
+      message: '登录超时，请重试。',
+    });
+  }, 5 * 60 * 1000);
+
+  bridgeWindow.loadURL(`https://${bridgeHost}/?desktopAuthBridge=1`).catch((err) => {
+    flowState.finish({
+      ok: false,
+      code: 'auth/network-request-failed',
+      message: err?.message || '无法加载登录页面',
+    });
+  });
+
+  return flowState.promise;
 }
 
 function formatUpdaterError(err) {
@@ -153,13 +431,9 @@ function setupAutoUpdater() {
 }
 
 async function createMainWindow() {
-  const cleanUa = getCleanChromeUserAgent();
-  if (cleanUa && session.defaultSession) {
-    session.defaultSession.setUserAgent(cleanUa);
-  }
+  const cleanUa = applyCleanGoogleOAuthHeaders(session.defaultSession);
 
   embeddedServerHandle = await startEmbeddedBackend();
-  // Use `localhost` (Firebase Auth built-in authorized domain) while server binds strictly to 127.0.0.1
   const appUrl = `http://localhost:${embeddedServerHandle.port}`;
   const loopbackAltUrl = `http://127.0.0.1:${embeddedServerHandle.port}`;
 
@@ -180,7 +454,6 @@ async function createMainWindow() {
     },
   });
 
-  // Allow Firebase / Google OAuth popup windows inside Electron; open all other external links in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(appUrl) || url.startsWith(loopbackAltUrl) || isAuthPopupUrl(url)) {
       return {
@@ -189,7 +462,6 @@ async function createMainWindow() {
           width: 520,
           height: 680,
           autoHideMenuBar: true,
-          parent: mainWindow,
           webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,
@@ -209,6 +481,7 @@ async function createMainWindow() {
       childWindow.webContents.setUserAgent(cleanUa);
     }
     childWindow.setMenuBarVisibility(false);
+    childWindow.center();
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -229,6 +502,24 @@ async function createMainWindow() {
 }
 
 ipcMain.handle('desktop:get-version', () => app.getVersion());
+
+ipcMain.handle('desktop:google-signin', () => startDesktopGoogleSignIn());
+
+ipcMain.on('desktop:auth-bridge-result', (event, payload) => {
+  if (!activeAuthFlow || !activeAuthFlow.bridgeWindow || activeAuthFlow.bridgeWindow.isDestroyed()) {
+    return;
+  }
+  if (event.sender !== activeAuthFlow.bridgeWindow.webContents) {
+    return;
+  }
+  activeAuthFlow.finish({
+    ok: Boolean(payload?.ok),
+    idToken: typeof payload?.idToken === 'string' ? payload.idToken : '',
+    accessToken: typeof payload?.accessToken === 'string' ? payload.accessToken : '',
+    code: typeof payload?.code === 'string' ? payload.code : '',
+    message: typeof payload?.message === 'string' ? payload.message : '',
+  });
+});
 
 ipcMain.handle('desktop:check-updates', async () => {
   if (!autoUpdater) {

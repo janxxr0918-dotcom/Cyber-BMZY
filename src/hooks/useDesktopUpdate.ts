@@ -7,6 +7,14 @@ export interface ElectronUpdateStatus {
   message?: string;
 }
 
+export interface DesktopAuthBridgeResult {
+  ok: boolean;
+  idToken?: string;
+  accessToken?: string;
+  code?: string;
+  message?: string;
+}
+
 interface LuminaDesktopBridge {
   isElectron: boolean;
   platform: string;
@@ -14,6 +22,8 @@ interface LuminaDesktopBridge {
   checkForUpdates: () => Promise<ElectronUpdateStatus>;
   installUpdate: () => Promise<void>;
   onUpdateStatus: (cb: (payload: ElectronUpdateStatus) => void) => () => void;
+  signInWithGoogleDesktop?: () => Promise<DesktopAuthBridgeResult>;
+  completeAuthBridge?: (payload: DesktopAuthBridgeResult) => void;
 }
 
 declare global {
