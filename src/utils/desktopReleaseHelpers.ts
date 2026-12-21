@@ -230,7 +230,7 @@ export function buildDesktopLauncherFile(
     ].join('\r\n');
 
     return {
-      filename: 'LuminaTeX-Desktop-Windows.bat',
+      filename: 'Cyver-BMZY-Desktop-Windows.bat',
       contentType: 'application/octet-stream',
       content,
     };
@@ -251,7 +251,7 @@ export function buildDesktopLauncherFile(
     ].join('\n');
 
     return {
-      filename: 'LuminaTeX-Desktop-macOS.command',
+      filename: 'Cyver-BMZY-Desktop-macOS.command',
       contentType: 'application/octet-stream',
       content,
     };
@@ -261,7 +261,7 @@ export function buildDesktopLauncherFile(
     '[Desktop Entry]',
     'Version=1.0',
     'Type=Application',
-    'Name=LuminaTeX',
+    'Name=Cyver-BMZY',
     'Comment=Modern Immersive LaTeX Studio',
     `Exec=sh -c 'if command -v google-chrome >/dev/null 2>&1; then google-chrome --app="${validated}"; elif command -v microsoft-edge >/dev/null 2>&1; then microsoft-edge --app="${validated}"; elif command -v chromium >/dev/null 2>&1; then chromium --app="${validated}"; else xdg-open "${validated}"; fi'`,
     'Terminal=false',
@@ -270,7 +270,7 @@ export function buildDesktopLauncherFile(
   ].join('\n');
 
   return {
-    filename: 'LuminaTeX.desktop',
+    filename: 'Cyver-BMZY.desktop',
     contentType: 'application/x-desktop; charset=utf-8',
     content,
   };
@@ -310,7 +310,7 @@ export function formatDesktopUpdateError(rawError: unknown): string {
     return '无法连接 GitHub 更新服务器，请检查网络连接或代理设置后重试。';
   }
   if (lower.includes('portable') || lower.includes('appimage') || lower.includes('not supported')) {
-    return '当前便携版不支持原地自动升级，请使用安装版（LuminaTeX-Setup.exe）。';
+    return '当前便携版不支持原地自动升级，请使用安装版（Cyver-BMZY-Setup.exe）。';
   }
 
   // Strip raw HTTP header dumps if present and cap length

@@ -76,16 +76,16 @@ test('sanitizeLauncherOrigin and buildDesktopLauncherFile prevent injection and 
   assert.equal(sanitizeLauncherOrigin('file:///etc/passwd'), null);
 
   const win = buildDesktopLauncherFile('win', 'https://ais-pre-example.run.app');
-  assert.equal(win.filename, 'LuminaTeX-Desktop-Windows.bat');
+  assert.equal(win.filename, 'Cyver-BMZY-Desktop-Windows.bat');
   assert.ok(win.content.includes('--app="%APP_URL%"'));
   assert.ok(win.content.includes('https://ais-pre-example.run.app'));
 
   const mac = buildDesktopLauncherFile('mac', 'https://ais-pre-example.run.app');
-  assert.equal(mac.filename, 'LuminaTeX-Desktop-macOS.command');
+  assert.equal(mac.filename, 'Cyver-BMZY-Desktop-macOS.command');
   assert.ok(mac.content.includes('--app="$APP_URL"'));
 
   const linux = buildDesktopLauncherFile('linux', 'https://ais-pre-example.run.app');
-  assert.equal(linux.filename, 'LuminaTeX.desktop');
+  assert.equal(linux.filename, 'Cyver-BMZY.desktop');
   assert.ok(linux.content.includes('[Desktop Entry]'));
 });
 

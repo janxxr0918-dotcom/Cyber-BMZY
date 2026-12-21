@@ -12,11 +12,11 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['apple-touch-icon.png', 'icon.ico', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'LuminaTeX — 流光排版 · 现代 LaTeX 创作工坊',
-          short_name: 'LuminaTeX',
+          name: 'Cyver-BMZY — 现代 LaTeX 创作工坊',
+          short_name: 'Cyver-BMZY',
           description: '现代沉浸式 LaTeX 创作工坊：支持中文与数学公式实时编译预览、AI 语法纠错与翻译、参考文献管理及一键导出 PDF。',
           theme_color: '#070b14',
           background_color: '#070b14',

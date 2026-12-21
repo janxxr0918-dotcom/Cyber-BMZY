@@ -358,7 +358,7 @@ export function MobileRemoteView({
       <header className="px-4 py-3 border-b border-white/[0.08] bg-[#0b1121]/90 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-bold tracking-tight text-white">LuminaTeX Remote</span>
+            <span className="text-sm font-bold tracking-tight text-white">Cyver-BMZY Remote</span>
             <span
               data-testid="remote-connection-badge"
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${

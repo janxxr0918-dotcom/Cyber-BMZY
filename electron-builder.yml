@@ -1,6 +1,6 @@
-appId: com.luminatex.studio
-productName: LuminaTeX
-copyright: Copyright © 2026 LuminaTeX
+appId: com.cyverbmzy.studio
+productName: Cyver-BMZY
+copyright: Copyright © 2026 Cyver-BMZY
 asar: false
 directories:
   output: release
@@ -8,6 +8,7 @@ files:
   - dist/**/*
   - dist-server/**/*
   - electron/**/*
+  - public/icon.ico
   - public/pwa-512x512.png
   - public/icon.svg
   - firebase-applet-config.json
@@ -19,7 +20,7 @@ files:
 extraMetadata:
   main: electron/main.cjs
 win:
-  icon: public/pwa-512x512.png
+  icon: public/icon.ico
   target:
     - target: nsis
       arch:
@@ -28,14 +29,14 @@ win:
       arch:
         - x64
 nsis:
-  artifactName: LuminaTeX-Setup-${version}.exe
+  artifactName: Cyver-BMZY-Setup-${version}.exe
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: LuminaTeX
+  shortcutName: Cyver-BMZY
 portable:
-  artifactName: LuminaTeX-Portable-${version}.exe
+  artifactName: Cyver-BMZY-Portable-${version}.exe
 mac:
   identity: null
   category: public.app-category.productivity
@@ -50,14 +51,14 @@ mac:
         - arm64
         - x64
 dmg:
-  artifactName: LuminaTeX-${version}-${arch}.dmg
+  artifactName: Cyver-BMZY-${version}-${arch}.dmg
 linux:
   icon: public/pwa-512x512.png
   category: Office
   target:
     - AppImage
 appImage:
-  artifactName: LuminaTeX-${version}.AppImage
+  artifactName: Cyver-BMZY-${version}.AppImage
 publish:
   provider: github
   releaseType: draft

@@ -3,7 +3,6 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithCredential,
   signInWithPopup,
   signOut,
   type User,
@@ -118,27 +117,6 @@ function sanitizeShareCode(raw: string): string {
 }
 
 export async function signInWithGoogle(): Promise<User> {
-  if (
-    typeof window !== 'undefined' &&
-    window.luminaDesktop?.isElectron &&
-    typeof window.luminaDesktop.signInWithGoogleDesktop === 'function'
-  ) {
-    const res = await window.luminaDesktop.signInWithGoogleDesktop();
-    if (!res?.ok) {
-      throw Object.assign(new Error(res?.message || '桌面端 Google 登录未完成'), {
-        code: res?.code || 'auth/popup-closed-by-user',
-      });
-    }
-    if (!res.idToken && !res.accessToken) {
-      throw Object.assign(new Error('未能获取有效的 Google 身份凭证'), {
-        code: 'auth/internal-error',
-      });
-    }
-    const credential = GoogleAuthProvider.credential(res.idToken || null, res.accessToken || null);
-    const signedIn = await signInWithCredential(auth, credential);
-    return signedIn.user;
-  }
-
   const cred = await signInWithPopup(auth, googleProvider);
   return cred.user;
 }

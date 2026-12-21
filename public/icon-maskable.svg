@@ -1,27 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#090e1c" />
-      <stop offset="55%" stop-color="#131c36" />
-      <stop offset="100%" stop-color="#1e1b4b" />
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="55%" stop-color="#0b1729"/>
+      <stop offset="100%" stop-color="#08111f"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8" />
-      <stop offset="50%" stop-color="#818cf8" />
-      <stop offset="100%" stop-color="#c084fc" />
-    </linearGradient>
-    <radialGradient id="glow" cx="68%" cy="32%" r="50%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.30" />
-      <stop offset="100%" stop-color="#090e1c" stop-opacity="0" />
+    <radialGradient id="aura" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#070b14" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="50%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
   </defs>
-  <!-- Full-bleed maskable background with 15% safe zone margin -->
-  <rect width="512" height="512" fill="url(#bg)" />
-  <rect width="512" height="512" fill="url(#glow)" />
-  <g transform="translate(64, 64) scale(0.75)">
-    <path d="M138 372 L236 132 L276 132 L374 372 L322 372 L256 200 L190 372 Z" fill="url(#accent)" />
-    <path d="M214 316 L316 316 L302 352 L200 352 Z" fill="#e0f2fe" fill-opacity="0.92" />
-    <circle cx="358" cy="154" r="20" fill="#38bdf8" />
-    <circle cx="358" cy="154" r="9" fill="#f8fafc" />
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="220" fill="url(#aura)"/>
+  <g transform="translate(256 256) scale(0.84) translate(-256 -256)">
+    <path d="M352 184 L256 128 L152 188 L152 324 L256 384 L352 328" fill="none" stroke="url(#metal)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M332 196 L256 152 L172 200 L172 312 L256 360 L332 316" fill="none" stroke="url(#cyan)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>
+    <path d="M366 146 L296 186 L282 222 L202 302 L166 316 L146 366 L196 346 L210 310 L290 230 L326 216 Z" fill="url(#metal)" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="318" cy="194" r="9" fill="#070b14"/>
+    <circle cx="194" cy="318" r="9" fill="#070b14"/>
+    <path d="M150 314 C194 276 208 198 242 222 C276 246 274 320 310 296 C334 280 344 236 376 232" fill="none" stroke="url(#cyan)" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="366" cy="146" r="10" fill="#fde68a"/>
+    <path d="M366 122 L366 170 M342 146 L390 146" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/>
   </g>
 </svg>

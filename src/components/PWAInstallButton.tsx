@@ -158,7 +158,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
         onClick={handleManualCheckUpdate}
         title={
           electronUpdate.appVersion
-            ? `LuminaTeX 桌面版 v${electronUpdate.appVersion} · 点击检查更新`
+            ? `Cyver-BMZY 桌面版 v${electronUpdate.appVersion} · 点击检查更新`
             : '检查客户端是否有新版本更新'
         }
         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
@@ -220,15 +220,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
               {/* Header */}
               <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/80 dark:border-white/10 shrink-0">
                 <div className="flex items-center gap-2.5">
-                  <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  >
-                    <Laptop className="w-4.5 h-4.5" />
-                  </div>
+                  <img
+                    src="/pwa-192x192.png"
+                    alt="Cyver-BMZY"
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-xl shadow-sm shrink-0"
+                  />
                   <div>
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      LuminaTeX 桌面客户端下载与自动更新中心
+                      Cyver-BMZY 桌面客户端下载与自动更新中心
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       支持 Windows (.exe) · macOS (.dmg) · Linux (.AppImage) 原生客户端与免编译桌面启动器
@@ -296,7 +296,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
                               void fetchLatestRelease(repoInput);
                             }
                           }}
-                          placeholder="例如：你的用户名/LuminaTeX 或粘贴 GitHub 仓库网址"
+                          placeholder="例如：你的用户名/Cyver-BMZY 或粘贴 GitHub 仓库网址"
                           className="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[var(--accent)]"
                         />
                         <button
@@ -426,7 +426,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
                           推送到 GitHub 的 <strong>main</strong> 分支后，内置的 <strong>GitHub Actions (Build &amp; Release Desktop App)</strong> 会自动（也可在 Actions 页面手动点 <strong>Run workflow</strong>）云端编译出 Windows、macOS、Linux 三端安装包并发布到 <strong>Releases</strong>。
                         </li>
                         <li>
-                          以后每次在这里改完代码并推送到 GitHub，云端会自动发布新版本，你电脑上已安装的 <strong>LuminaTeX 客户端</strong> 启动后会自动检测、后台静默下载并弹窗提示 <strong>「立即重启并安装更新」</strong>。
+                          以后每次在这里改完代码并推送到 GitHub，云端会自动发布新版本，你电脑上已安装的 <strong>Cyver-BMZY 客户端</strong> 启动后会自动检测、后台静默下载并弹窗提示 <strong>「立即重启并安装更新」</strong>。
                         </li>
                       </ol>
                       <div className="flex items-center justify-between gap-2 pt-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#080d18] border border-slate-200/80 dark:border-white/10">
@@ -448,13 +448,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
                   /* Tab 2: Instant Downloadable Standalone Desktop Launchers (Works immediately!) */
                   <div className="space-y-3.5">
                     <div className="rounded-xl p-3 bg-sky-500/10 border border-sky-500/20 text-sky-900 dark:text-sky-200 text-[11.5px]">
-                      无需等待 GitHub 编译，现在直接点击下方对应系统即可下载启动器文件到桌面。双击即以<strong>无地址栏独立软件窗口</strong>打开 LuminaTeX，且每次打开自动同步最新云端版本！
+                      无需等待 GitHub 编译，现在直接点击下方对应系统即可下载启动器文件到桌面。双击即以<strong>无地址栏独立软件窗口</strong>打开 Cyver-BMZY，且每次打开自动同步最新云端版本！
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5">
                       <a
                         href="/api/desktop/launcher?platform=win"
-                        download="LuminaTeX-Desktop-Windows.bat"
+                        download="Cyver-BMZY-Desktop-Windows.bat"
                         data-testid="download-launcher-win"
                         className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 dark:bg-white/[0.05] border border-slate-200/90 dark:border-white/12 hover:border-[var(--accent)] transition-colors"
                       >
@@ -477,7 +477,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
 
                       <a
                         href="/api/desktop/launcher?platform=mac"
-                        download="LuminaTeX-Desktop-macOS.command"
+                        download="Cyver-BMZY-Desktop-macOS.command"
                         data-testid="download-launcher-mac"
                         className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 dark:bg-white/[0.05] border border-slate-200/90 dark:border-white/12 hover:border-[var(--accent)] transition-colors"
                       >
@@ -497,7 +497,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ onToast, pwa
 
                       <a
                         href="/api/desktop/launcher?platform=linux"
-                        download="LuminaTeX.desktop"
+                        download="Cyver-BMZY.desktop"
                         data-testid="download-launcher-linux"
                         className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-50 dark:bg-white/[0.05] border border-slate-200/90 dark:border-white/12 hover:border-[var(--accent)] transition-colors"
                       >
@@ -581,7 +581,7 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({ pwaUpdate }) =
           <div className="flex-1 min-w-0">
             <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
               {isDownloaded
-                ? `LuminaTeX ${electronUpdate.updateStatus.version ? `v${electronUpdate.updateStatus.version} ` : ''}更新已就绪`
+                ? `Cyver-BMZY ${electronUpdate.updateStatus.version ? `v${electronUpdate.updateStatus.version} ` : ''}更新已就绪`
                 : '正在自动下载桌面版更新'}
             </h4>
             <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
@@ -650,7 +650,7 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({ pwaUpdate }) =
         </div>
         <div className="flex-1 min-w-0">
           <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-            发现 LuminaTeX 新版本
+            发现 Cyver-BMZY 新版本
           </h4>
           <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
             最新版本已在后台准备就绪，点击即可无缝升级（本地草稿与云端文档均会自动保留）。

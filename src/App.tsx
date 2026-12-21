@@ -990,7 +990,7 @@ function DesktopWorkspace() {
   // One-Click PDF Export via clean print pipeline + .tex download
   const handleExportPdf = () => {
     const previousTitle = document.title;
-    document.title = activeLocalFile ? activeLocalFile.name : activeDoc.title || 'LuminaTeX-Document';
+    document.title = activeLocalFile ? activeLocalFile.name : activeDoc.title || 'Cyver-BMZY-Document';
     window.print();
     window.setTimeout(() => {
       document.title = previousTitle;
@@ -1026,7 +1026,7 @@ function DesktopWorkspace() {
       } else if (code === 'auth/popup-blocked') {
         showToast('登录弹窗被拦截，请允许弹窗或升级到最新版桌面客户端');
       } else if (code === 'auth/unauthorized-domain') {
-        showToast('当前域名未在登录白名单中，请使用最新版桌面客户端或从正式地址打开');
+        showToast('本地登录需在 Firebase 授权域名中添加 localhost；不登录也可完整使用全部本地编辑与编译功能');
       } else if (code === 'auth/network-request-failed') {
         showToast('无法连接 Google 登录服务，请检查网络或代理设置后重试');
       } else {
@@ -1458,9 +1458,17 @@ function DesktopWorkspace() {
               <PanelLeft className="w-4 h-4" />
             </button>
           )}
-          <span className="text-base font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
-            LuminaTeX
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <img
+              src="/pwa-192x192.png"
+              alt="Cyver-BMZY"
+              referrerPolicy="no-referrer"
+              className="w-6 h-6 rounded-md shadow-xs shrink-0"
+            />
+            <span className="text-base font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
+              Cyver-BMZY
+            </span>
+          </div>
           <span aria-hidden="true" className="hidden lg:inline text-slate-300 dark:text-white/20 shrink-0">
             /
           </span>

@@ -11,6 +11,4 @@ contextBridge.exposeInMainWorld('luminaDesktop', {
     ipcRenderer.on('desktop:update-status', listener);
     return () => ipcRenderer.removeListener('desktop:update-status', listener);
   },
-  signInWithGoogleDesktop: () => ipcRenderer.invoke('desktop:google-signin'),
-  completeAuthBridge: (payload) => ipcRenderer.send('desktop:auth-bridge-result', payload),
 });

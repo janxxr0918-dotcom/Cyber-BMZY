@@ -53,8 +53,8 @@ jobs:
           gh release create "${TAG}" \
             --repo "${REPO}" \
             --draft \
-            --title "LuminaTeX ${TAG}" \
-            --notes "LuminaTeX 桌面客户端自动构建发布（支持 Windows .exe、macOS .dmg、Linux .AppImage 及客户端内置自动更新）。"
+            --title "Cyver-BMZY ${TAG}" \
+            --notes "Cyver-BMZY 桌面客户端自动构建发布（支持 Windows .exe、macOS .dmg、Linux .AppImage 及客户端内置自动更新）。"
 
   build:
     name: Build ${{ matrix.os }} Desktop Installer
@@ -99,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --publish always
 
-      - name: Ensure auto-updater metadata files (latest*.yml) are attached to Release
+      - name: Ensure auto-updater metadata (latest*.yml) and installers are attached to Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,16 +107,16 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           shopt -s nullglob
-          YML_FILES=(release/latest*.yml)
-          if [ ${#YML_FILES[@]} -gt 0 ]; then
-            echo "Uploading updater manifests: ${YML_FILES[*]}"
-            gh release upload "${TAG}" "${YML_FILES[@]}" --repo "${REPO}" --clobber || true
+          UPLOAD_FILES=(release/latest*.yml release/*.exe release/*.blockmap release/*.dmg release/*.AppImage release/*.zip)
+          if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then
+            echo "Ensuring release assets are uploaded: ${UPLOAD_FILES[*]}"
+            gh release upload "${TAG}" "${UPLOAD_FILES[@]}" --repo "${REPO}" --clobber
           fi
 
       - name: Upload installer files as Actions Artifacts (backup direct download)
         uses: actions/upload-artifact@v4
         with:
-          name: luminatex-${{ matrix.os }}-${{ needs.prepare.outputs.tag }}
+          name: cyver-bmzy-${{ matrix.os }}-${{ needs.prepare.outputs.tag }}
           path: |
             release/*.exe
             release/*.dmg
