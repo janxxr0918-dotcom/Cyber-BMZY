@@ -27,14 +27,12 @@ jobs:
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
     steps:
-      - name: Compute consistent SemVer & create draft GitHub Release
+      - name: Compute consistent SemVer release version
         id: ver
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VERSION: ${{ github.event.inputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
-          REPO: ${{ github.repository }}
         run: |
           if [[ -n "${INPUT_VERSION}" ]]; then
             if [[ ! "${INPUT_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -48,13 +46,7 @@ jobs:
           TAG="v${VER}"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Creating draft release ${TAG} for ${REPO}..."
-          gh release delete "${TAG}" --repo "${REPO}" --yes 2>/dev/null || true
-          gh release create "${TAG}" \
-            --repo "${REPO}" \
-            --draft \
-            --title "Cyver-BMZY ${TAG}" \
-            --notes "Cyver-BMZY 桌面客户端自动构建发布（支持 Windows .exe、macOS .dmg、Linux .AppImage 及客户端内置自动更新）。"
+          echo "Prepared release version ${VER} (${TAG})"
 
   build:
     name: Build ${{ matrix.os }} Desktop Installer
@@ -74,12 +66,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Apply release version to package.json
+      - name: Configure release version and auto-update feed URL
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "${RELEASE_VERSION}"
+          node scripts/prepare-electron-build.mjs --mode prepare --version "${RELEASE_VERSION}" --repo "${GITHUB_REPOSITORY}"
 
       - name: Install dependencies
         run: npm install
@@ -94,46 +87,122 @@ jobs:
           npm run build
           npm run build:server
 
-      - name: Build and upload installer to draft GitHub Release
+      - name: Build desktop installer and generate latest*.yml update metadata
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npx electron-builder --publish always
 
-      - name: Ensure auto-updater metadata (latest*.yml) and installers are attached to Release
+      - name: Verify installer binaries, latest*.yml, and embedded app-update.yml
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_OS: ${{ runner.os }}
         run: |
-          shopt -s nullglob
-          UPLOAD_FILES=(release/latest*.yml release/*.exe release/*.blockmap release/*.dmg release/*.AppImage release/*.zip)
-          if [ ${#UPLOAD_FILES[@]} -gt 0 ]; then
-            echo "Ensuring release assets are uploaded: ${UPLOAD_FILES[*]}"
-            gh release upload "${TAG}" "${UPLOAD_FILES[@]}" --repo "${REPO}" --clobber
-          fi
+          node scripts/prepare-electron-build.mjs --mode verify --version "${RELEASE_VERSION}" --repo "${GITHUB_REPOSITORY}" --os "${RUNNER_OS}"
 
-      - name: Upload installer files as Actions Artifacts (backup direct download)
+      - name: Upload built installers and auto-updater metadata as job artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cyver-bmzy-${{ matrix.os }}-${{ needs.prepare.outputs.tag }}
+          name: cyver-bmzy-release-${{ matrix.os }}
           path: |
             release/*.exe
+            release/*.blockmap
+            release/latest*.yml
             release/*.dmg
-            release/*.AppImage
             release/*.zip
-          if-no-files-found: warn
+            release/*.AppImage
+          if-no-files-found: error
 
   publish:
-    name: Publish Live GitHub Release
+    name: Publish Normal Latest GitHub Release
     needs: [prepare, build]
     if: always() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Publish release as Latest so .exe links and auto-updates go live
+      - name: Download all OS installers and update manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cyver-bmzy-release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify Windows installer and latest.yml exist before publishing
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          ls -la release-assets
+          INSTALLER="release-assets/Cyver-BMZY-Setup-${RELEASE_VERSION}.exe"
+          LATEST_YML="release-assets/latest.yml"
+          if [ ! -f "${INSTALLER}" ]; then
+            echo "ERROR: Missing Windows installer ${INSTALLER}!"
+            exit 1
+          fi
+          if [ ! -f "${LATEST_YML}" ]; then
+            echo "ERROR: Missing Windows auto-update manifest ${LATEST_YML}!"
+            exit 1
+          fi
+          echo "=== latest.yml ==="
+          cat "${LATEST_YML}"
+
+      - name: Atomically create published Latest GitHub Release (non-draft)
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          # Remove any stale release or tag with the same version before publishing cleanly
+          gh release delete "${TAG}" --repo "${REPO}" --cleanup-tag --yes 2>/dev/null || true
+
+          printf '%s\n' \
+            "### Cyver-BMZY ${TAG} 桌面客户端正式版" \
+            "" \
+            "- **Windows 安装版（推荐，支持应用内自动更新）**：下载 \`Cyver-BMZY-Setup-${RELEASE_VERSION}.exe\`" \
+            "- **Windows 便携版**：下载 \`Cyver-BMZY-Portable-${RELEASE_VERSION}.exe\`" \
+            "- **macOS**：下载 \`.dmg\` 安装包" \
+            "- **Linux**：下载 \`.AppImage\`" \
+            "" \
+            "本版本已自动附带 \`latest.yml\` 更新清单与校验文件。安装后在客户端右上角点击「检查更新」，只要能连接 GitHub 即可直接检测并自动升级。" \
+            > release-notes.md
+
+          # Publish ONE normal (non-draft) Latest Release with all installers + latest*.yml attached
+          gh release create "${TAG}" release-assets/* \
+            --repo "${REPO}" \
+            --target "${TARGET_SHA}" \
+            --title "Cyver-BMZY ${TAG}" \
+            --latest \
+            --notes-file release-notes.md
+
+      - name: Verify live GitHub Release is published (not Draft) and marked Latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          gh release edit "${TAG}" --repo "${REPO}" --draft=false --latest
+          gh release view "${TAG}" --repo "${REPO}" --json isDraft,isLatest,url,assets | node -e "
+            const fs = require('fs');
+            const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+            const names = (data.assets || []).map((a) => a.name);
+            console.log('Published Release URL:', data.url);
+            console.log('isDraft:', data.isDraft, 'isLatest:', data.isLatest);
+            console.log('Assets:', names.join(', '));
+            if (data.isDraft) {
+              throw new Error('Release is still a draft!');
+            }
+            if (!data.isLatest) {
+              throw new Error('Release is not marked as Latest!');
+            }
+            const ver = process.env.RELEASE_VERSION;
+            if (!names.includes('Cyver-BMZY-Setup-' + ver + '.exe')) {
+              throw new Error('Windows setup installer missing from published release!');
+            }
+            if (!names.includes('latest.yml')) {
+              throw new Error('latest.yml missing from published release!');
+            }
+          "

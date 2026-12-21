@@ -59,11 +59,25 @@ export function useDesktopElectronUpdate() {
     setUpdateStatus({ status: 'checking', message: '正在连接 GitHub Releases 检查更新...' });
     try {
       const res = await bridge.checkForUpdates();
-      if (res) setUpdateStatus(res);
+      if (res && res.status !== 'checking') {
+        setUpdateStatus((prev) => {
+          if (
+            (prev.status === 'downloading' || prev.status === 'downloaded') &&
+            res.status === 'available'
+          ) {
+            return prev;
+          }
+          return res;
+        });
+      }
       return res;
     } catch {
-      setUpdateStatus({ status: 'error', message: '检查更新失败，请检查网络连接。' });
-      return null;
+      const errStatus: ElectronUpdateStatus = {
+        status: 'error',
+        message: '检查更新失败，请检查网络连接。',
+      };
+      setUpdateStatus(errStatus);
+      return errStatus;
     }
   }, []);
 

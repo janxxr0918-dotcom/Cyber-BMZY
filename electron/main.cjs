@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { app, BrowserWindow, ipcMain, shell, Menu, session } = require('electron');
@@ -7,8 +8,10 @@ const PREFERRED_LOCAL_PORT = 17420;
 let mainWindow = null;
 let embeddedServerHandle = null;
 let autoUpdater = null;
+let lastUpdateStatus = { status: 'idle' };
 
 function sendUpdateStatus(payload) {
+  lastUpdateStatus = payload;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('desktop:update-status', payload);
   }
@@ -150,6 +153,9 @@ function setupAutoUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
+  autoUpdater.requestHeaders = {
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+  };
 
   autoUpdater.on('checking-for-update', () => {
     sendUpdateStatus({ status: 'checking', message: '正在连接 GitHub 检查新版本...' });
@@ -283,11 +289,44 @@ ipcMain.handle('desktop:check-updates', async () => {
   if (!autoUpdater) {
     return { status: 'not-available', version: app.getVersion(), message: '当前为开发预览构建。' };
   }
+  const appUpdateConfigPath = path.join(process.resourcesPath || '', 'app-update.yml');
+  if (app.isPackaged && !fs.existsSync(appUpdateConfigPath)) {
+    const portableStatus = {
+      status: 'error',
+      version: app.getVersion(),
+      message: '当前为绿色便携版或缺少更新配置，请下载安装版（Cyver-BMZY-Setup-*.exe）以启用自动更新。',
+    };
+    sendUpdateStatus(portableStatus);
+    return portableStatus;
+  }
+
+  lastUpdateStatus = { status: 'checking', version: app.getVersion(), message: '正在连接 GitHub 检查更新...' };
   try {
-    await autoUpdater.checkForUpdates();
-    return { status: 'checking', version: app.getVersion(), message: '正在连接 GitHub 检查更新...' };
+    const result = await autoUpdater.checkForUpdates();
+    if (lastUpdateStatus && lastUpdateStatus.status !== 'checking') {
+      return lastUpdateStatus;
+    }
+    const remoteVersion = result?.updateInfo?.version;
+    if (remoteVersion && remoteVersion !== app.getVersion()) {
+      const availableStatus = {
+        status: 'available',
+        version: remoteVersion,
+        message: `发现 Cyver-BMZY 新版本 v${remoteVersion}，正在后台自动下载安装包...`,
+      };
+      sendUpdateStatus(availableStatus);
+      return availableStatus;
+    }
+    const upToDateStatus = {
+      status: 'not-available',
+      version: app.getVersion(),
+      message: `当前 Cyver-BMZY (v${app.getVersion()}) 已是最新版本。`,
+    };
+    sendUpdateStatus(upToDateStatus);
+    return upToDateStatus;
   } catch (err) {
-    return { status: 'error', message: formatUpdaterError(err) };
+    const errStatus = { status: 'error', message: formatUpdaterError(err) };
+    sendUpdateStatus(errStatus);
+    return errStatus;
   }
 });
 

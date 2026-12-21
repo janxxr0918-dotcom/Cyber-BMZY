@@ -52,6 +52,8 @@ mac:
         - x64
 dmg:
   artifactName: Cyver-BMZY-${version}-${arch}.dmg
+zip:
+  artifactName: Cyver-BMZY-${version}-${arch}-mac.zip
 linux:
   icon: public/pwa-512x512.png
   category: Office
@@ -61,4 +63,4 @@ appImage:
   artifactName: Cyver-BMZY-${version}.AppImage
 publish:
   provider: github
-  releaseType: draft
+  releaseType: release
