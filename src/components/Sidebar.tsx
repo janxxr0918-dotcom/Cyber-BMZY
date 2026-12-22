@@ -19,6 +19,7 @@ import {
   Unplug,
   FilePlus2,
   Star,
+  HardDrive,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { OutlineNode } from '../utils/latexEngine';
@@ -61,6 +62,7 @@ interface SidebarProps {
   cloudSyncStatus: 'local' | 'saving' | 'synced' | 'error';
   onSignIn: () => void;
   onSignOut: () => void;
+  onResendVerification?: () => void;
 }
 
 const SYMBOL_GROUPS: Array<{ title: string; items: Array<{ label: string; tex: string }> }> = [
@@ -147,6 +149,7 @@ export function Sidebar({
   cloudSyncStatus,
   onSignIn,
   onSignOut,
+  onResendVerification,
 }: SidebarProps) {
   const [tab, setTab] = useState<'docs' | 'local' | 'outline' | 'symbols'>('docs');
   const [searchQuery, setSearchQuery] = useState('');
@@ -569,48 +572,74 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Cloud Sync Account Footer */}
+      {/* Local Guest Mode & Optional Cloud Sync Footer */}
       <div className="p-3 border-t border-slate-200/70 dark:border-white/[0.08] shrink-0">
         {authLoading ? (
-          <div className="text-xs text-slate-500 dark:text-slate-400 py-1.5">正在检查云端账号...</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 py-1.5">正在载入工作区...</div>
         ) : user ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                {user.displayName || '已登录用户'}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                  {user.displayName || user.email || '已登录用户'}
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <Cloud className="w-3 h-3 shrink-0" />
+                  <span>
+                    {!user.emailVerified
+                      ? '待验证邮箱（本地已保存）'
+                      : cloudSyncStatus === 'saving'
+                        ? '正在同步云端...'
+                        : cloudSyncStatus === 'synced'
+                          ? '云端已实时同步'
+                          : cloudSyncStatus === 'error'
+                            ? '同步异常，请重试'
+                            : '云端已就绪'}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                <Cloud className="w-3 h-3 shrink-0" />
-                <span>
-                  {cloudSyncStatus === 'saving'
-                    ? '正在同步云端...'
-                    : cloudSyncStatus === 'synced'
-                      ? '云端已实时同步'
-                      : cloudSyncStatus === 'error'
-                        ? '同步异常，请重试'
-                        : '云端已就绪'}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="退出云端账号"
+                title="退出登录（切回本地免登录模式）"
+                className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label="退出云端账号"
-              title="退出登录"
-              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            {!user.emailVerified && onResendVerification && (
+              <button
+                type="button"
+                onClick={onResendVerification}
+                className="w-full py-1.5 px-2.5 rounded-md border border-amber-400/40 bg-amber-500/10 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 transition-colors cursor-pointer"
+              >
+                重新发送验证邮件以启用云同步
+              </button>
+            )}
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-slate-200/90 dark:border-white/[0.1] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>登录 Google 开启云同步</span>
-          </button>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-900 dark:text-slate-100">
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span className="truncate">本地免登录模式</span>
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  自动保存在本机 · 免登录可更新
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg border border-slate-200/90 dark:border-white/[0.12] text-[11px] font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+              >
+                <LogIn className="w-3 h-3" />
+                <span>备份 / 登录</span>
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </aside>

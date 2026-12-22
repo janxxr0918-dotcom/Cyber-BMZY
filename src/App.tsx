@@ -39,13 +39,22 @@ import { DEFAULT_SKIN, getAccentPreset, type WorkspaceSkin } from './data/themes
 import {
   deleteCloudDocument,
   loadUserThemePrefs,
+  registerWithEmail,
+  resendVerificationEmail,
+  resetPasswordWithEmail,
   saveCloudDocument,
   saveUserThemePrefs,
+  signInWithEmail,
   signInWithGoogle,
   signOutUser,
   subscribeAuth,
   subscribeUserDocuments,
 } from './services/firebase';
+import {
+  formatFirebaseAuthError,
+  parseWorkspaceBackup,
+  serializeWorkspaceBackup,
+} from './utils/workspaceBackup';
 import { useCollaboration } from './hooks/useCollaboration';
 import { FluidBackdrop } from './components/FluidBackdrop';
 import { Sidebar, type WorkspaceDoc } from './components/Sidebar';
@@ -72,6 +81,7 @@ import { ReferenceManagerModal } from './components/ReferenceManagerModal';
 import { MathQuickRefModal } from './components/MathQuickRefModal';
 import { RemoteControlModal } from './components/RemoteControlModal';
 import { MobileRemoteView } from './components/MobileRemoteView';
+import { AuthModal } from './components/AuthModal';
 import { useDesktopRemoteControl } from './hooks/useRemoteControl';
 import {
   generatePairingCode,
@@ -277,6 +287,7 @@ function DesktopWorkspace() {
   const [remotePairingCode, setRemotePairingCode] = useState<string>(loadOrCreatePairingCode);
   const [themeStudioOpen, setThemeStudioOpen] = useState(false);
   const [compilerModalOpen, setCompilerModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const pwaUpdate = usePWAUpdate();
   const [collabOpen, setCollabOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -561,7 +572,7 @@ function DesktopWorkspace() {
   // Debounced cloud sync save for active document
   const scheduleCloudSave = useCallback(
     (docToSave: WorkspaceDoc) => {
-      if (!user) return;
+      if (!user || !user.emailVerified) return;
       if (cloudSaveTimerRef.current) window.clearTimeout(cloudSaveTimerRef.current);
       setCloudSyncStatus('saving');
       cloudSaveTimerRef.current = window.setTimeout(async () => {
@@ -622,7 +633,7 @@ function DesktopWorkspace() {
   const handleUpdateSkin = (patch: Partial<WorkspaceSkin>) => {
     setSkin((prev) => {
       const next = { ...prev, ...patch };
-      if (user) {
+      if (user && user.emailVerified) {
         if (themeSaveTimerRef.current) window.clearTimeout(themeSaveTimerRef.current);
         themeSaveTimerRef.current = window.setTimeout(() => {
           saveUserThemePrefs(user.uid, next).catch(() => {});
@@ -1012,32 +1023,89 @@ function DesktopWorkspace() {
     showToast('已导出源码文件');
   };
 
-  const handleSignIn = async () => {
-    try {
-      await signInWithGoogle();
-      showToast('已登录 Google 账号，云端同步已开启');
-    } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        showToast('已取消登录，您可以继续在本地流畅编辑');
-      } else if (code === 'auth/popup-blocked') {
-        showToast('登录弹窗被拦截，请允许弹窗或升级到最新版桌面客户端');
-      } else if (code === 'auth/unauthorized-domain') {
-        showToast('本地登录需在 Firebase 授权域名中添加 localhost；不登录也可完整使用全部本地编辑与编译功能');
-      } else if (code === 'auth/network-request-failed') {
-        showToast('无法连接 Google 登录服务，请检查网络或代理设置后重试');
-      } else {
-        showToast('登录未完成，您可以继续在本地流畅编辑');
-      }
+  const handleGoogleSignIn = async () => {
+    await signInWithGoogle();
+    showToast('已登录 Google 账号，云端同步已开启');
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    const signedInUser = await signInWithEmail(email, password);
+    if (signedInUser.emailVerified) {
+      showToast('已使用邮箱登录，云端同步已开启');
+    } else {
+      showToast('已登录邮箱账号；请点击验证邮件中的链接以激活云端同步');
     }
+  };
+
+  const handleEmailRegister = async (email: string, password: string, displayName: string) => {
+    await registerWithEmail(email, password, displayName);
+    showToast('账号注册成功！验证邮件已发送，验证后即可开启云同步');
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    await resetPasswordWithEmail(email);
+  };
+
+  const handleResendVerification = async () => {
+    try {
+      await resendVerificationEmail();
+      showToast('验证邮件已重新发送，请查收邮箱');
+    } catch (err) {
+      showToast(formatFirebaseAuthError(err));
+    }
+  };
+
+  const handleExportWorkspaceBackup = () => {
+    const json = serializeWorkspaceBackup(
+      documents.map((d) => ({
+        id: d.id,
+        title: d.title,
+        content: d.content,
+        templateId: d.templateId,
+        updatedAtMs: d.updatedAtMs,
+      })),
+    );
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const datePart = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `Cyver-BMZY-Backup-${datePart}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`已导出 ${documents.length} 篇文档的本地备份`);
+  };
+
+  const handleImportWorkspaceBackupFile = async (file: File) => {
+    const text = await file.text();
+    const imported = parseWorkspaceBackup(text);
+    setDocuments((prev) => {
+      const existingIds = new Set(prev.map((d) => d.id));
+      const merged: WorkspaceDoc[] = [
+        ...imported.map((item) => ({
+          id: existingIds.has(item.id)
+            ? `${item.id}_${Date.now().toString(36).slice(-4)}`
+            : item.id,
+          title: item.title,
+          content: item.content,
+          templateId: item.templateId,
+          updatedAtMs: item.updatedAtMs,
+          syncedToCloud: false,
+        })),
+        ...prev,
+      ];
+      setActiveLocalFilePath(null);
+      setActiveDocId(merged[0].id);
+      return merged;
+    });
+    showToast(`已导入 ${imported.length} 篇本地备份文档`);
   };
 
   const handleSignOut = async () => {
     await signOutUser();
-    showToast('已退出云端账号');
+    showToast('已切回本地免登录模式');
   };
 
   const totalErrorCount =
@@ -1726,8 +1794,9 @@ function DesktopWorkspace() {
               user={user}
               authLoading={authLoading}
               cloudSyncStatus={cloudSyncStatus}
-              onSignIn={handleSignIn}
+              onSignIn={() => setAuthModalOpen(true)}
               onSignOut={handleSignOut}
+              onResendVerification={handleResendVerification}
             />
           </div>
         )}
@@ -1980,6 +2049,18 @@ function DesktopWorkspace() {
         wsStatus={remoteControl.status}
         phones={remoteControl.phones}
         commandLogs={remoteControl.commandLogs}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onGoogleSignIn={handleGoogleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailRegister={handleEmailRegister}
+        onPasswordReset={handlePasswordReset}
+        onExportBackup={handleExportWorkspaceBackup}
+        onImportBackupFile={handleImportWorkspaceBackupFile}
+        documentCount={documents.length}
       />
 
       <OfflineIndicator />
