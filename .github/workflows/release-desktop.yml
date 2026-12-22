@@ -75,12 +75,12 @@ jobs:
           node scripts/prepare-electron-build.mjs --mode prepare --version "${RELEASE_VERSION}" --repo "${GITHUB_REPOSITORY}"
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Install Electron runtime updater and packaging tools
         run: |
-          npm install electron-updater
-          npm install -D electron electron-builder
+          npm install --legacy-peer-deps electron-updater
+          npm install --legacy-peer-deps -D electron electron-builder
 
       - name: Build frontend and embedded desktop server
         run: |

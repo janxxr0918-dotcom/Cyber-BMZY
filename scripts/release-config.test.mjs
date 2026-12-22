@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   applyGenericPublishToBuilderYaml,
   buildLatestDownloadUrl,
@@ -11,6 +12,12 @@ import {
   validateSemver,
   verifyBuiltDesktopArtifacts,
 } from './release-config.mjs';
+
+const require = createRequire(import.meta.url);
+const {
+  buildGoogleOAuthUrl,
+  parseGoogleOAuthCallbackUrl,
+} = require('../electron/desktopAuth.cjs');
 
 test('parseAndValidateRepoSlug & buildLatestDownloadUrl produce exact GitHub latest download feed', () => {
   const parsed = parseAndValidateRepoSlug('alice-dev/Cyver-BMZY');
@@ -81,4 +88,61 @@ test('verifyBuiltDesktopArtifacts validates Windows installer, generates latest.
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('desktopAuth builds Google OAuth2 URL using Firebase auth handler and parses callback tokens safely', () => {
+  const authDomain = 'gen-lang-client-0289387010.firebaseapp.com';
+  const authUrl = buildGoogleOAuthUrl({
+    clientId: '1037893229244-test.apps.googleusercontent.com',
+    authDomain,
+    nonce: 'nonce123',
+    state: 'stateXYZ',
+  });
+  const parsedAuthUrl = new URL(authUrl);
+  assert.equal(parsedAuthUrl.origin, 'https://accounts.google.com');
+  assert.equal(
+    parsedAuthUrl.searchParams.get('redirect_uri'),
+    `https://${authDomain}/__/auth/handler`,
+  );
+  assert.equal(parsedAuthUrl.searchParams.get('response_type'), 'id_token token');
+  assert.equal(parsedAuthUrl.searchParams.get('state'), 'stateXYZ');
+
+  // Non-callback URLs return null
+  assert.equal(parseGoogleOAuthCallbackUrl('https://accounts.google.com/v3/signin', authDomain, 'stateXYZ'), null);
+
+  // Valid fragment tokens with matching state
+  const ok = parseGoogleOAuthCallbackUrl(
+    `https://${authDomain}/__/auth/handler#access_token=ya29.abc&id_token=eyJhbGci.test&state=stateXYZ`,
+    authDomain,
+    'stateXYZ',
+  );
+  assert.deepEqual(ok, {
+    matched: true,
+    idToken: 'eyJhbGci.test',
+    accessToken: 'ya29.abc',
+  });
+
+  // CSRF state mismatch rejected
+  const badState = parseGoogleOAuthCallbackUrl(
+    `https://${authDomain}/__/auth/handler#id_token=eyJhbGci.test&state=wrong`,
+    authDomain,
+    'stateXYZ',
+  );
+  assert.deepEqual(badState, { matched: true, error: 'auth/invalid-credential' });
+
+  // User cancelled consent
+  const denied = parseGoogleOAuthCallbackUrl(
+    `https://${authDomain}/__/auth/handler?error=access_denied`,
+    authDomain,
+    'stateXYZ',
+  );
+  assert.deepEqual(denied, { matched: true, error: 'auth/popup-closed-by-user' });
+
+  // Pending hash before fragment arrives
+  const pending = parseGoogleOAuthCallbackUrl(
+    `https://${authDomain}/__/auth/handler`,
+    authDomain,
+    'stateXYZ',
+  );
+  assert.deepEqual(pending, { matched: true, pendingHash: true });
 });

@@ -133,6 +133,16 @@ export function verifyBuiltDesktopArtifacts({ releaseDir, runnerOs, version, rep
       );
     }
 
+    const appDir = path.join(releaseDir, 'win-unpacked', 'resources', 'app');
+    if (fs.existsSync(appDir)) {
+      for (const requiredMod of ['express', 'electron-updater']) {
+        const modPath = path.join(appDir, 'node_modules', requiredMod);
+        if (!fs.existsSync(modPath)) {
+          throw new Error(`Missing bundled runtime dependency "${requiredMod}" at ${modPath}`);
+        }
+      }
+    }
+
     return {
       os: 'windows',
       installer: expectedInstaller,

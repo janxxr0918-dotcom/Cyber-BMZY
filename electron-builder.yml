@@ -13,10 +13,6 @@ files:
   - public/icon.svg
   - firebase-applet-config.json
   - package.json
-  - node_modules/**/*
-  - '!node_modules/@types/**/*'
-  - '!node_modules/typescript/**/*'
-  - '!node_modules/eslint/**/*'
 extraMetadata:
   main: electron/main.cjs
 win:

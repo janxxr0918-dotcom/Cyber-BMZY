@@ -2,10 +2,16 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { app, BrowserWindow, ipcMain, shell, Menu, session } = require('electron');
+const {
+  buildGoogleOAuthUrl,
+  generateOAuthRandomToken,
+  parseGoogleOAuthCallbackUrl,
+} = require('./desktopAuth.cjs');
 
 const PREFERRED_LOCAL_PORT = 17420;
 
 let mainWindow = null;
+let activeAuthWindow = null;
 let embeddedServerHandle = null;
 let autoUpdater = null;
 let lastUpdateStatus = { status: 'idle' };
@@ -334,6 +340,163 @@ ipcMain.handle('desktop:install-update', () => {
   if (autoUpdater) {
     autoUpdater.quitAndInstall(false, true);
   }
+});
+
+function readFirebaseDesktopConfig() {
+  const cfgPath = path.join(__dirname, '..', 'firebase-applet-config.json');
+  const raw = fs.readFileSync(cfgPath, 'utf8');
+  return JSON.parse(raw);
+}
+
+ipcMain.handle('desktop:google-sign-in', async () => {
+  if (activeAuthWindow && !activeAuthWindow.isDestroyed()) {
+    activeAuthWindow.focus();
+    return { error: 'auth/cancelled-popup-request' };
+  }
+
+  let firebaseCfg;
+  try {
+    firebaseCfg = readFirebaseDesktopConfig();
+  } catch {
+    return { error: 'auth/internal-error' };
+  }
+
+  const clientId = firebaseCfg?.oAuthClientId;
+  const authDomain = firebaseCfg?.authDomain;
+  if (!clientId || !authDomain) {
+    return { error: 'auth/operation-not-allowed' };
+  }
+
+  const state = generateOAuthRandomToken();
+  const nonce = generateOAuthRandomToken();
+  const authUrl = buildGoogleOAuthUrl({ clientId, authDomain, nonce, state });
+  const cleanUa = applyCleanGoogleOAuthHeaders(session.defaultSession);
+
+  return new Promise((resolve) => {
+    let settled = false;
+
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      const win = activeAuthWindow;
+      activeAuthWindow = null;
+      if (win && !win.isDestroyed()) {
+        win.close();
+      }
+      resolve(payload);
+    };
+
+    const authWindow = new BrowserWindow({
+      width: 520,
+      height: 700,
+      minWidth: 420,
+      minHeight: 560,
+      parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+      modal: false,
+      title: '使用 Google 账号登录 Cyver-BMZY',
+      backgroundColor: '#ffffff',
+      icon: getAppIconPath(),
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+
+    activeAuthWindow = authWindow;
+    authWindow.setMenuBarVisibility(false);
+    authWindow.center();
+    if (cleanUa) {
+      authWindow.webContents.setUserAgent(cleanUa);
+    }
+
+    const inspectUrl = (event, targetUrl, isFinalNavigation) => {
+      const parsed = parseGoogleOAuthCallbackUrl(targetUrl, authDomain, state);
+      if (!parsed) return;
+
+      if (parsed.pendingHash) {
+        if (isFinalNavigation) {
+          finish({ error: 'auth/internal-error' });
+        }
+        return;
+      }
+
+      if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+
+      if (parsed.error) {
+        finish({ error: parsed.error });
+        return;
+      }
+
+      finish({
+        idToken: parsed.idToken,
+        accessToken: parsed.accessToken,
+      });
+    };
+
+    authWindow.webContents.on('will-redirect', (event, url) => {
+      inspectUrl(event, url, false);
+    });
+
+    authWindow.webContents.on('will-navigate', (event, url) => {
+      inspectUrl(event, url, false);
+    });
+
+    authWindow.webContents.on('did-navigate', (_event, url) => {
+      const current = authWindow.webContents.getURL() || url;
+      inspectUrl(null, current, true);
+    });
+
+    authWindow.webContents.on('did-navigate-in-page', (_event, url) => {
+      const current = authWindow.webContents.getURL() || url;
+      inspectUrl(null, current, true);
+    });
+
+    authWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL) => {
+      // Ignore ERR_ABORTED (-3) triggered when we cancel the /__/auth/handler redirect
+      if (errorCode === -3) return;
+      if (validatedURL && parseGoogleOAuthCallbackUrl(validatedURL, authDomain, state)) return;
+      finish({ error: 'auth/network-request-failed' });
+    });
+
+    authWindow.webContents.setWindowOpenHandler(({ url }) => {
+      if (isAuthPopupUrl(url)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 500,
+            height: 660,
+            autoHideMenuBar: true,
+            icon: getAppIconPath(),
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          },
+        };
+      }
+      if (isSafeExternalUrl(url)) {
+        shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+
+    authWindow.on('closed', () => {
+      if (!settled) {
+        settled = true;
+        activeAuthWindow = null;
+        resolve({ error: 'auth/popup-closed-by-user' });
+      }
+    });
+
+    authWindow.loadURL(authUrl).catch(() => {
+      finish({ error: 'auth/network-request-failed' });
+    });
+  });
 });
 
 app.whenReady().then(async () => {

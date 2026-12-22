@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   type User,
@@ -117,6 +118,28 @@ function sanitizeShareCode(raw: string): string {
 }
 
 export async function signInWithGoogle(): Promise<User> {
+  const desktopBridge =
+    typeof window !== 'undefined' ? window.luminaDesktop : undefined;
+  if (desktopBridge?.isElectron && typeof desktopBridge.signInWithGoogle === 'function') {
+    const tokens = await desktopBridge.signInWithGoogle();
+    if (tokens?.error) {
+      const err = new Error(tokens.error) as Error & { code?: string };
+      err.code = tokens.error;
+      throw err;
+    }
+    if (!tokens?.idToken && !tokens?.accessToken) {
+      const err = new Error('Google 登录未返回有效凭据，请重试。') as Error & { code?: string };
+      err.code = 'auth/internal-error';
+      throw err;
+    }
+    const credential = GoogleAuthProvider.credential(
+      tokens.idToken || null,
+      tokens.accessToken || null,
+    );
+    const cred = await signInWithCredential(auth, credential);
+    return cred.user;
+  }
+
   const cred = await signInWithPopup(auth, googleProvider);
   return cred.user;
 }
